@@ -20,12 +20,6 @@ export default function CartPage() {
   const [discount, setDiscount] = useState(0);
   const [promoApplied, setPromoApplied] = useState(false);
 
-  useEffect(() => {
-    if (!isLoading && !user) {
-      router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
-    }
-  }, [user, isLoading, router]);
-
   if (isLoading) {
     return (
       <div className="bg-brand-bg min-h-screen py-16 flex items-center justify-center">

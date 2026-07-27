@@ -1,17 +1,29 @@
 import { supabase } from "../client";
-import { isShopifyConfigured, fetchShopifyProducts, fetchShopifyProductBySlug } from "../../shopify";
+import { isShopifyConfigured, fetchShopifyProducts, fetchShopifyProductBySlug, searchShopifyProducts } from "../../shopify";
+
+export interface ProductVariant {
+  id: string;
+  title: string;
+  availableForSale: boolean;
+  price: number;
+}
 
 export interface Product {
   id: string;
+  shopifyId?: string;
   name: string;
   slug: string;
   price: number;
   originalPrice: number;
   category: string;
+  collections?: string[];
   images: string[];
   description: string;
   details: string[];
   sizes?: string[];
+  availableForSale?: boolean;
+  tags?: string[];
+  variants?: ProductVariant[];
 }
 
 export interface DbProductRow {
@@ -273,4 +285,29 @@ export async function getProductsByCategory(category: string) {
     console.error("getProductsByCategory database query failed, falling back to static:", err);
     return products.filter(p => p.category === category);
   }
+}
+
+export async function searchProducts(queryText: string): Promise<Product[]> {
+  if (!queryText || queryText.trim() === "") return [];
+
+  if (isShopifyConfigured()) {
+    try {
+      const shopifyResults = await searchShopifyProducts(queryText);
+      if (shopifyResults && shopifyResults.length > 0) {
+        return shopifyResults;
+      }
+    } catch (err) {
+      console.error("Shopify search failed, falling back:", err);
+    }
+  }
+
+  const all = await getProducts();
+  const q = queryText.toLowerCase();
+  return all.filter(
+    (p) =>
+      p.name.toLowerCase().includes(q) ||
+      p.description.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q) ||
+      ("tags" in p && Array.isArray((p as any).tags) && (p as any).tags.some((t: string) => t.toLowerCase().includes(q)))
+  );
 }

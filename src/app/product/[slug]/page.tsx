@@ -56,10 +56,6 @@ export default function ProductDetailPage({ params }: PageProps) {
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
 
   const handleAddToBag = () => {
-    if (!user) {
-      router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
-      return;
-    }
     if (!selectedSize) {
       alert("Please select a size first.");
       return;

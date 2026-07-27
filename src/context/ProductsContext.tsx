@@ -2,17 +2,22 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
-import { getProducts, Product } from "@/lib/supabase/queries/products";
+import { getProducts, Product, searchProducts } from "@/lib/supabase/queries/products";
+import { fetchShopifyCollections, ShopifyCollection, isShopifyConfigured } from "@/lib/shopify";
 
 interface ProductsContextType {
   products: Product[];
+  collections: ShopifyCollection[];
   isLoadingProducts: boolean;
+  searchCatalog: (query: string) => Promise<Product[]>;
+  refreshProducts: () => Promise<void>;
 }
 
 const ProductsContext = createContext<ProductsContextType | undefined>(undefined);
 
 export function ProductsProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [collections, setCollections] = useState<ShopifyCollection[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
 
   const mapUuidToId = (uuid: string) => {
@@ -21,22 +26,27 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     return `prod_${num}`;
   };
 
-  useEffect(() => {
-    // 1. Initial Load from Supabase DB
-    const loadProducts = async () => {
-      try {
-        const data = await getProducts();
-        setProducts(data);
-      } catch (err) {
-        console.error("Error loading products context:", err);
-      } finally {
-        setIsLoadingProducts(false);
-      }
-    };
+  const loadProducts = async () => {
+    try {
+      setIsLoadingProducts(true);
+      const data = await getProducts();
+      setProducts(data);
 
+      if (isShopifyConfigured()) {
+        const cols = await fetchShopifyCollections();
+        setCollections(cols);
+      }
+    } catch (err) {
+      console.error("Error loading products context:", err);
+    } finally {
+      setIsLoadingProducts(false);
+    }
+  };
+
+  useEffect(() => {
     loadProducts();
 
-    // 2. Realtime subscription to any updates on public.products table
+    // Realtime subscription to database updates (when not purely on Shopify)
     const channel = supabase
       .channel("realtime-products")
       .on(
@@ -90,8 +100,20 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const searchCatalog = async (query: string): Promise<Product[]> => {
+    return await searchProducts(query);
+  };
+
   return (
-    <ProductsContext.Provider value={{ products, isLoadingProducts }}>
+    <ProductsContext.Provider
+      value={{
+        products,
+        collections,
+        isLoadingProducts,
+        searchCatalog,
+        refreshProducts: loadProducts,
+      }}
+    >
       {children}
     </ProductsContext.Provider>
   );
@@ -99,7 +121,7 @@ export function ProductsProvider({ children }: { children: React.ReactNode }) {
 
 export function useProducts() {
   const context = useContext(ProductsContext);
-  if (context === undefined) {
+  if (!context) {
     throw new Error("useProducts must be used within a ProductsProvider");
   }
   return context;

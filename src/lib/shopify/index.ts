@@ -3,7 +3,17 @@ import { Product } from "../supabase/queries/products";
 const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
 const storefrontAccessToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
 
-const endpoint = domain ? `https://${domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}/api/2024-01/graphql.json` : "";
+const endpoint = domain
+  ? `https://${domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}/api/2024-01/graphql.json`
+  : "";
+
+export interface ShopifyCollection {
+  id: string;
+  handle: string;
+  title: string;
+  description: string;
+  image?: string;
+}
 
 export const isShopifyConfigured = (): boolean => {
   return Boolean(domain && storefrontAccessToken && domain !== "your-store.myshopify.com");
@@ -49,7 +59,9 @@ const PRODUCTS_QUERY = `
           handle
           description
           productType
-          collections(first: 1) {
+          tags
+          availableForSale
+          collections(first: 5) {
             edges {
               node {
                 handle
@@ -68,7 +80,7 @@ const PRODUCTS_QUERY = `
               amount
             }
           }
-          images(first: 5) {
+          images(first: 6) {
             edges {
               node {
                 url
@@ -79,6 +91,18 @@ const PRODUCTS_QUERY = `
           options {
             name
             values
+          }
+          variants(first: 10) {
+            edges {
+              node {
+                id
+                title
+                availableForSale
+                price {
+                  amount
+                }
+              }
+            }
           }
         }
       }
@@ -94,7 +118,9 @@ const PRODUCT_BY_SLUG_QUERY = `
       handle
       description
       productType
-      collections(first: 1) {
+      tags
+      availableForSale
+      collections(first: 5) {
         edges {
           node {
             handle
@@ -112,7 +138,7 @@ const PRODUCT_BY_SLUG_QUERY = `
           amount
         }
       }
-      images(first: 5) {
+      images(first: 6) {
         edges {
           node {
             url
@@ -123,6 +149,98 @@ const PRODUCT_BY_SLUG_QUERY = `
       options {
         name
         values
+      }
+      variants(first: 10) {
+        edges {
+          node {
+            id
+            title
+            availableForSale
+            price {
+              amount
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const COLLECTIONS_QUERY = `
+  query getCollections($first: Int = 20) {
+    collections(first: $first) {
+      edges {
+        node {
+          id
+          handle
+          title
+          description
+          image {
+            url
+          }
+        }
+      }
+    }
+  }
+`;
+
+const SEARCH_PRODUCTS_QUERY = `
+  query searchProducts($query: String!, $first: Int = 20) {
+    products(first: $first, query: $query) {
+      edges {
+        node {
+          id
+          title
+          handle
+          description
+          productType
+          tags
+          availableForSale
+          collections(first: 5) {
+            edges {
+              node {
+                handle
+                title
+              }
+            }
+          }
+          priceRange {
+            minVariantPrice {
+              amount
+            }
+          }
+          compareAtPriceRange {
+            minVariantPrice {
+              amount
+            }
+          }
+          images(first: 5) {
+            edges {
+              node {
+                url
+              }
+            }
+          }
+          options {
+            name
+            values
+          }
+        }
+      }
+    }
+  }
+`;
+
+const CART_CREATE_MUTATION = `
+  mutation cartCreate($input: CartInput!) {
+    cartCreate(input: $input) {
+      cart {
+        id
+        checkoutUrl
+      }
+      userErrors {
+        field
+        message
       }
     }
   }
@@ -135,28 +253,42 @@ function mapShopifyNodeToProduct(node: any): Product {
 
   const images = node.images?.edges?.map((e: any) => e.node.url) || ["/assets/images/placeholder.jpg"];
 
-  const category = node.collections?.edges?.[0]?.node?.handle || node.productType?.toLowerCase().replace(/\s+/g, "-") || "dresses";
+  const collections = node.collections?.edges?.map((e: any) => e.node.handle) || [];
+  const primaryCategory = collections[0] || node.productType?.toLowerCase().replace(/\s+/g, "-") || "dresses";
 
   const sizeOption = node.options?.find((o: any) => o.name.toLowerCase() === "size");
   const sizes = sizeOption?.values || ["XS", "S", "M", "L", "XL"];
 
+  const variants = node.variants?.edges?.map((e: any) => ({
+    id: e.node.id,
+    title: e.node.title,
+    availableForSale: e.node.availableForSale,
+    price: parseFloat(e.node.price?.amount || "0"),
+  })) || [];
+
   return {
     id: node.id.split("/").pop() || node.handle,
+    shopifyId: node.id,
     name: node.title,
     slug: node.handle,
     price,
     originalPrice,
-    category,
+    category: primaryCategory,
+    collections,
     images,
     description: node.description || `${node.title} - Exclusively available at WE4U.`,
     details: [
       `Official Shopify Catalog Item`,
       `Product Type: ${node.productType || "Apparel"}`,
       `Available Sizes: ${sizes.join(", ")}`,
+      `Tags: ${(node.tags || []).join(", ") || "Fashion, WE4U"}`,
       `Standard Fit`,
       `Hand Wash Cold`,
     ],
     sizes,
+    availableForSale: node.availableForSale ?? true,
+    tags: node.tags || [],
+    variants,
   };
 }
 
@@ -180,4 +312,69 @@ export async function fetchShopifyProductBySlug(slug: string): Promise<Product |
 
   if (!data.productByHandle) return null;
   return mapShopifyNodeToProduct(data.productByHandle);
+}
+
+export async function fetchShopifyCollections(): Promise<ShopifyCollection[]> {
+  try {
+    const data = await shopifyFetch<{
+      collections: {
+        edges: Array<{ node: any }>;
+      };
+    }>({ query: COLLECTIONS_QUERY });
+
+    return data.collections.edges.map((edge) => ({
+      id: edge.node.id,
+      handle: edge.node.handle,
+      title: edge.node.title,
+      description: edge.node.description || "",
+      image: edge.node.image?.url || "",
+    }));
+  } catch (err) {
+    console.error("fetchShopifyCollections error:", err);
+    return [];
+  }
+}
+
+export async function searchShopifyProducts(queryText: string): Promise<Product[]> {
+  try {
+    const data = await shopifyFetch<{
+      products: {
+        edges: Array<{ node: any }>;
+      };
+    }>({
+      query: SEARCH_PRODUCTS_QUERY,
+      variables: { query: queryText },
+    });
+
+    return data.products.edges.map((edge) => mapShopifyNodeToProduct(edge.node));
+  } catch (err) {
+    console.error("searchShopifyProducts error:", err);
+    return [];
+  }
+}
+
+export async function createShopifyCheckoutUrl(
+  lines: Array<{ merchandiseId: string; quantity: number }>
+): Promise<string | null> {
+  try {
+    const data = await shopifyFetch<{
+      cartCreate: {
+        cart: { checkoutUrl: string };
+        userErrors: Array<{ field: string; message: string }>;
+      };
+    }>({
+      query: CART_CREATE_MUTATION,
+      variables: {
+        input: { lines },
+      },
+    });
+
+    if (data.cartCreate?.cart?.checkoutUrl) {
+      return data.cartCreate.cart.checkoutUrl;
+    }
+    return null;
+  } catch (err) {
+    console.error("createShopifyCheckoutUrl error:", err);
+    return null;
+  }
 }
