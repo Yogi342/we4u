@@ -23,9 +23,9 @@ export default function CategoryPage({ params }: PageProps) {
     notFound();
   }
 
-  // Filter states (internally keeping maxPrice in USD to match product array)
+  // Filter states (internally keeping maxPrice in USD/INR to match product array)
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
-  const [maxPrice, setMaxPrice] = useState<number>(100);
+  const [maxPrice, setMaxPrice] = useState<number>(10000);
   const [sortBy, setSortBy] = useState<string>("featured");
 
   // Get matching products
