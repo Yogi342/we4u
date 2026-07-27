@@ -4,12 +4,14 @@ import { useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, ArrowRight, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { Animated, Interactive } from "@/components/ui/Animated";
 
 export default function LoginPage({ searchParams }: { searchParams: Promise<{ redirect?: string }> }) {
   const router = useRouter();
   const resolvedParams = use(searchParams);
   const redirectTo = resolvedParams.redirect || "/account";
+  const { login, recoverPassword } = useAuth();
   
   // Login States
   const [email, setEmail] = useState("");
@@ -41,15 +43,10 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
 
     setIsSubmitting(true);
     try {
-      const userObj = {
-        id: `cust_${Date.now()}`,
-        email,
-        fullName: email.split("@")[0],
-      };
-      localStorage.setItem("we4u_customer", JSON.stringify(userObj));
+      await login(email, password);
       router.push(redirectTo);
     } catch (err: any) {
-      setErrors({ form: err.message || "Failed to sign in." });
+      setErrors({ form: err.message || "Invalid email or password." });
     } finally {
       setIsSubmitting(false);
     }
@@ -67,6 +64,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
 
     setIsSubmittingReset(true);
     try {
+      await recoverPassword(resetEmail);
       setResetSuccess(true);
     } catch (err: any) {
       setResetError(err.message || "Failed to send reset link.");
@@ -81,8 +79,8 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
         
         {!isForgotPassword ? (
           <>
-            <h1 className="font-serif text-2xl font-bold text-brand-dark mb-2 text-center">Customer Login</h1>
-            <p className="text-xs text-brand-muted-dark text-center mb-6">Sign in to access your orders and account settings.</p>
+            <h1 className="font-serif text-2xl font-bold text-brand-dark mb-2 text-center">Shopify Customer Login</h1>
+            <p className="text-xs text-brand-muted-dark text-center mb-6">Sign in to your WE4U account powered by Shopify.</p>
 
             {errors.form && (
               <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-sm flex items-center gap-2">
@@ -146,7 +144,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
                   disabled={isSubmitting}
                   className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 rounded-sm flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50"
                 >
-                  {isSubmitting ? "SIGNING IN..." : "SIGN IN"} <ArrowRight className="w-4 h-4" />
+                  {isSubmitting ? "AUTHENTICATING..." : "SIGN IN"} <ArrowRight className="w-4 h-4" />
                 </button>
               </Interactive>
             </form>
@@ -169,7 +167,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
             </button>
 
             <h1 className="font-serif text-2xl font-bold text-brand-dark mb-2 text-center">Reset Password</h1>
-            <p className="text-xs text-brand-muted-dark text-center mb-6">Enter your email and we&apos;ll send you a password reset link.</p>
+            <p className="text-xs text-brand-muted-dark text-center mb-6">Enter your email address to receive a Shopify password recovery link.</p>
 
             {resetError && (
               <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-sm flex items-center gap-2">
@@ -181,7 +179,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
             {resetSuccess && (
               <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-sm flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>Password reset link sent to your email!</span>
+                <span>Shopify password recovery link sent! Check your inbox.</span>
               </div>
             )}
 
@@ -207,7 +205,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ re
                   disabled={isSubmittingReset}
                   className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 rounded-sm flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50"
                 >
-                  {isSubmittingReset ? "SENDING LINK..." : "SEND RESET LINK"}
+                  {isSubmittingReset ? "SENDING LINK..." : "SEND RECOVERY LINK"}
                 </button>
               </Interactive>
             </form>

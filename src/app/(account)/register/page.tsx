@@ -4,14 +4,17 @@ import { useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, User, ArrowRight, AlertCircle } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { Animated, Interactive } from "@/components/ui/Animated";
 
 export default function RegisterPage({ searchParams }: { searchParams: Promise<{ redirect?: string }> }) {
   const router = useRouter();
   const resolvedParams = use(searchParams);
   const redirectTo = resolvedParams.redirect || "/account";
+  const { register } = useAuth();
   
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -23,7 +26,7 @@ export default function RegisterPage({ searchParams }: { searchParams: Promise<{
     e.preventDefault();
     const tempErrors: Record<string, string> = {};
 
-    if (!name) tempErrors.name = "Full name is required.";
+    if (!firstName) tempErrors.firstName = "First name is required.";
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       tempErrors.email = "Please enter a valid email address.";
     }
@@ -39,15 +42,10 @@ export default function RegisterPage({ searchParams }: { searchParams: Promise<{
 
     setIsSubmitting(true);
     try {
-      const userObj = {
-        id: `cust_${Date.now()}`,
-        email,
-        fullName: name,
-      };
-      localStorage.setItem("we4u_customer", JSON.stringify(userObj));
+      await register(email, password, firstName, lastName || "");
       router.push(redirectTo);
     } catch (err: any) {
-      setErrors({ form: err.message || "Failed to create account." });
+      setErrors({ form: err.message || "Failed to create Shopify customer account." });
     } finally {
       setIsSubmitting(false);
     }
@@ -56,7 +54,7 @@ export default function RegisterPage({ searchParams }: { searchParams: Promise<{
   return (
     <div className="bg-brand-bg min-h-screen py-16 flex items-center justify-center px-4">
       <Animated animation="fadeUp" className="w-full max-w-md bg-brand-bg border border-brand-border rounded-md p-8 shadow-sm">
-        <h1 className="font-serif text-2xl font-bold text-brand-dark mb-2 text-center">Create Account</h1>
+        <h1 className="font-serif text-2xl font-bold text-brand-dark mb-2 text-center">Create Shopify Account</h1>
         <p className="text-xs text-brand-muted-dark text-center mb-6">Join the WE4U community for exclusive rewards and fast checkout.</p>
 
         {errors.form && (
@@ -67,20 +65,33 @@ export default function RegisterPage({ searchParams }: { searchParams: Promise<{
         )}
 
         <form onSubmit={handleRegister} className="flex flex-col gap-4">
-          <div>
-            <label className="text-[10px] font-sweet text-brand-dark tracking-wider block mb-1">FULL NAME</label>
-            <div className="relative">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] font-sweet text-brand-dark tracking-wider block mb-1">FIRST NAME</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="Jane"
+                  className="w-full h-11 border border-brand-border rounded-sm px-3 pl-8 text-xs text-brand-dark focus:border-brand-burgundy outline-hidden"
+                />
+                <User className="w-3.5 h-3.5 text-brand-muted-dark absolute left-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+              {errors.firstName && <span className="text-[10px] text-rose-600 mt-1 block">{errors.firstName}</span>}
+            </div>
+
+            <div>
+              <label className="text-[10px] font-sweet text-brand-dark tracking-wider block mb-1">LAST NAME</label>
               <input
                 type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Jane Doe"
-                className="w-full h-11 border border-brand-border rounded-sm px-3 pl-9 text-xs text-brand-dark focus:border-brand-burgundy outline-hidden"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="Doe"
+                className="w-full h-11 border border-brand-border rounded-sm px-3 text-xs text-brand-dark focus:border-brand-burgundy outline-hidden"
               />
-              <User className="w-4 h-4 text-brand-muted-dark absolute left-3 top-1/2 -translate-y-1/2" />
             </div>
-            {errors.name && <span className="text-[10px] text-rose-600 mt-1 block">{errors.name}</span>}
           </div>
 
           <div>
@@ -137,7 +148,7 @@ export default function RegisterPage({ searchParams }: { searchParams: Promise<{
               disabled={isSubmitting}
               className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 rounded-sm flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50"
             >
-              {isSubmitting ? "CREATING ACCOUNT..." : "CREATE ACCOUNT"} <ArrowRight className="w-4 h-4" />
+              {isSubmitting ? "CREATING ACCOUNT..." : "CREATE SHOPIFY ACCOUNT"} <ArrowRight className="w-4 h-4" />
             </button>
           </Interactive>
         </form>

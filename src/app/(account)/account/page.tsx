@@ -38,43 +38,22 @@ interface Address {
 
 export default function AccountPage() {
   const router = useRouter();
-  const { user, isLoading, signOut } = useAuth();
+  const { user, isLoading, signOut, updateProfile } = useAuth();
   const { formatPrice } = useCurrency();
   const { products } = useProducts();
   
-  // States
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [isFetchingOrders, setIsFetchingOrders] = useState(true);
-  
-  const [address, setAddress] = useState<Address>({
-    name: "",
-    phone: "",
-    line1: "",
-    city: "",
-    state: "",
-    postalCode: "",
-    country: "",
-  });
-  const [hasAddress, setHasAddress] = useState(false);
-  const [isFetchingAddress, setIsFetchingAddress] = useState(true);
-
   // Edit Profile States
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [editName, setEditName] = useState("");
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editPassword, setEditPassword] = useState("");
-  const [editLine1, setEditLine1] = useState("");
-  const [editCity, setEditCity] = useState("");
-  const [editState, setEditState] = useState("");
-  const [editPostalCode, setEditPostalCode] = useState("");
-  const [editCountry, setEditCountry] = useState("India");
   const [profileSuccessMsg, setProfileSuccessMsg] = useState("");
   const [profileErrorMsg, setProfileErrorMsg] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Tracking Modal State
-  const [trackedOrder, setTrackedOrder] = useState<Order | null>(null);
-  const [isCancellingId, setIsCancellingId] = useState<string | null>(null);
+  const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -82,13 +61,12 @@ export default function AccountPage() {
     }
   }, [user, isLoading, router]);
 
-  // Load orders & address
   useEffect(() => {
-    if (!user) return;
-    setIsFetchingOrders(false);
-    setIsFetchingAddress(false);
-    setEditName(user.fullName || "Valued Customer");
-    setEditPhone(user.phone || "");
+    if (user) {
+      setEditFirstName(user.firstName || user.fullName.split(" ")[0] || "");
+      setEditLastName(user.lastName || user.fullName.split(" ").slice(1).join(" ") || "");
+      setEditPhone(user.phone || "");
+    }
   }, [user]);
 
   if (isLoading) {
@@ -96,7 +74,7 @@ export default function AccountPage() {
       <div className="bg-brand-bg min-h-screen flex items-center justify-center">
         <div className="text-center flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-2 border-brand-burgundy border-t-transparent rounded-full animate-spin" />
-          <span className="text-[10px] font-sweet text-brand-burgundy tracking-widest">LOADING PORTAL...</span>
+          <span className="text-[10px] font-sweet text-brand-burgundy tracking-widest font-bold">LOADING PORTAL...</span>
         </div>
       </div>
     );
@@ -107,25 +85,12 @@ export default function AccountPage() {
   }
 
   const displayName = user.fullName || "Valued Customer";
-  const joinedDate = "Member";
+  const orders = user.orders || [];
+  const defaultAddress = user.defaultAddress;
 
   const handleLogout = async () => {
     await signOut();
     router.push("/login");
-  };
-
-  const handleCancelOrder = async (order: Order) => {
-    const confirmCancel = window.confirm(`Are you sure you want to cancel Order #${order.id}?`);
-    if (!confirmCancel) return;
-
-    setIsCancellingId(order.dbId);
-    try {
-      setOrders(prev => prev.map(o => o.dbId === order.dbId ? { ...o, status: "Cancelled" } : o));
-    } catch (err: any) {
-      console.error("Cancel order error:", err);
-    } finally {
-      setIsCancellingId(null);
-    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -135,31 +100,19 @@ export default function AccountPage() {
     setProfileErrorMsg("");
 
     try {
-      const updatedUser = {
-        ...user,
-        fullName: editName,
-        phone: editPhone,
-      };
-      localStorage.setItem("we4u_customer", JSON.stringify(updatedUser));
+      await updateProfile({
+        firstName: editFirstName,
+        lastName: editLastName,
+        phone: editPhone || undefined,
+        ...(editPassword ? { password: editPassword } : {}),
+      });
 
-      const loadedAddress = {
-        name: editName,
-        phone: editPhone,
-        line1: editLine1,
-        city: editCity,
-        state: editState,
-        postalCode: editPostalCode,
-        country: editCountry,
-      };
-      setAddress(loadedAddress);
-      setHasAddress(true);
-
-      setProfileSuccessMsg("Profile and address details updated successfully.");
+      setProfileSuccessMsg("Shopify profile updated successfully.");
       setIsEditingProfile(false);
       setEditPassword("");
     } catch (err: any) {
       console.error("Save profile error:", err);
-      setProfileErrorMsg(err.message || "Failed to update profile details.");
+      setProfileErrorMsg(err.message || "Failed to update Shopify profile.");
     } finally {
       setIsSavingProfile(false);
     }
@@ -221,16 +174,16 @@ export default function AccountPage() {
             <h3 className="font-bold text-[10px] font-sweet text-brand-burgundy uppercase mb-1">Customer Account</h3>
             <p className="font-semibold text-brand-dark">${user?.fullName || "Valued Customer"}</p>
             <p className="text-brand-muted-dark">${user?.email}</p>
-            <p className="text-brand-muted-dark">${user?.phone || address.phone || "No phone listed"}</p>
+            <p className="text-brand-muted-dark">${user?.phone || defaultAddress?.phone || "No phone listed"}</p>
           </div>
           <div>
             <h3 className="font-bold text-[10px] font-sweet text-brand-burgundy uppercase mb-1">Primary Shipping Address</h3>
-            {hasAddress ? (
+            {defaultAddress ? (
               <>
-                <p className="font-semibold text-brand-dark">${address.name}</p>
-                <p className="text-brand-muted-dark">${address.line1}</p>
-                <p className="text-brand-muted-dark">${address.city}, ${address.state} ${address.postalCode}</p>
-                <p className="text-brand-muted-dark">${address.country}</p>
+                <p className="font-semibold text-brand-dark">${defaultAddress.name}</p>
+                <p className="text-brand-muted-dark">${defaultAddress.line1}</p>
+                <p className="text-brand-muted-dark">${defaultAddress.city}, ${defaultAddress.state} ${defaultAddress.postalCode}</p>
+                <p className="text-brand-muted-dark">${defaultAddress.country}</p>
               </>
             ) : (
               <p className="text-brand-muted-dark italic">No shipping address on file</p>
@@ -245,7 +198,7 @@ export default function AccountPage() {
           <div>
             <span className="text-[10px] font-sweet text-brand-burgundy tracking-[0.25em] font-semibold">CUSTOMER PORTAL</span>
             <h1 className="font-serif text-3xl font-extrabold text-brand-dark mt-1">Hello, {displayName}</h1>
-            <p className="text-xs text-brand-muted-dark mt-0.5">Member since {joinedDate}</p>
+            <p className="text-xs text-brand-muted-dark mt-0.5">Shopify VIP Member</p>
           </div>
           
           <button
@@ -342,17 +295,7 @@ export default function AccountPage() {
 
                     {/* Bottom Actions */}
                     <div className="border-t border-brand-border px-5 py-3 flex justify-between items-center">
-                      <div>
-                        {(order.status.toLowerCase() === "pending" || order.status.toLowerCase() === "processing") && (
-                          <button
-                            onClick={() => handleCancelOrder(order)}
-                            disabled={isCancellingId === order.dbId}
-                            className="text-[10px] font-sweet text-brand-burgundy hover:underline cursor-pointer disabled:opacity-50"
-                          >
-                            {isCancellingId === order.dbId ? "CANCELLING..." : "CANCEL ORDER"}
-                          </button>
-                        )}
-                      </div>
+                      <span className="text-[10px] font-sweet text-brand-muted-dark uppercase">Financial Status: {order.financialStatus}</span>
                       <button 
                         onClick={() => setTrackedOrder(order)}
                         className="flex items-center gap-1 text-[10px] font-sweet text-brand-burgundy hover:underline cursor-pointer"
@@ -412,15 +355,15 @@ export default function AccountPage() {
                     </button>
                   </div>
                   <div className="text-xs text-brand-muted-dark flex flex-col gap-1.5">
-                    {hasAddress ? (
+                    {defaultAddress ? (
                       <>
-                        <span className="font-bold text-brand-dark">{address.name}</span>
-                        <span>{address.line1}</span>
-                        <span>{address.city}, {address.state} {address.postalCode}</span>
-                        <span>{address.country}</span>
+                        <span className="font-bold text-brand-dark">{defaultAddress.name}</span>
+                        <span>{defaultAddress.line1}</span>
+                        <span>{defaultAddress.city}, {defaultAddress.state} {defaultAddress.postalCode}</span>
+                        <span>{defaultAddress.country}</span>
                       </>
                     ) : (
-                      <span className="italic text-brand-muted-dark/70">No shipping address added yet. Click edit to add address.</span>
+                      <span className="italic text-brand-muted-dark/70">No default shipping address added yet in Shopify.</span>
                     )}
                   </div>
                 </div>
@@ -430,7 +373,7 @@ export default function AccountPage() {
                     onClick={() => setIsEditingProfile(true)}
                     className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 rounded-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                   >
-                    EDIT ACCOUNT DETAILS
+                    EDIT SHOPIFY ACCOUNT DETAILS
                   </button>
                 </Interactive>
               </div>
@@ -438,7 +381,7 @@ export default function AccountPage() {
               // Edit Profile / Address Form Mode
               <form onSubmit={handleSaveProfile} className="border border-brand-border rounded-md p-5 bg-brand-bg flex flex-col gap-5">
                 <div className="flex items-center justify-between border-b border-brand-border pb-2">
-                  <h3 className="font-serif text-xs font-bold text-brand-dark">EDIT PROFILE DETAILS</h3>
+                  <h3 className="font-serif text-xs font-bold text-brand-dark">EDIT SHOPIFY PROFILE DETAILS</h3>
                   <button 
                     type="button" 
                     onClick={() => {
@@ -453,26 +396,36 @@ export default function AccountPage() {
 
                 {/* Profile Fields */}
                 <div className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[10px] font-sweet text-brand-dark">Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                    />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-sweet text-brand-dark">First Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={editFirstName}
+                        onChange={(e) => setEditFirstName(e.target.value)}
+                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-sweet text-brand-dark">Last Name</label>
+                      <input
+                        type="text"
+                        value={editLastName}
+                        onChange={(e) => setEditLastName(e.target.value)}
+                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
+                      />
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-sweet text-brand-dark">Phone Number</label>
                     <input
                       type="text"
-                      required
                       value={editPhone}
                       onChange={(e) => setEditPhone(e.target.value)}
                       className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      placeholder="e.g. +91 9876543210"
+                      placeholder="e.g. +1 555-0199"
                     />
                   </div>
 
@@ -486,68 +439,6 @@ export default function AccountPage() {
                       placeholder="••••••••"
                       minLength={6}
                     />
-                  </div>
-                </div>
-
-                <div className="border-t border-brand-border pt-3 mt-1 flex flex-col gap-3">
-                  <h4 className="font-serif text-[11px] font-bold text-brand-dark">SHIPPING ADDRESS</h4>
-
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[10px] font-sweet text-brand-dark">Address Line 1</label>
-                    <input
-                      type="text"
-                      required
-                      value={editLine1}
-                      onChange={(e) => setEditLine1(e.target.value)}
-                      className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      placeholder="123 Main St"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-sweet text-brand-dark">City</label>
-                      <input
-                        type="text"
-                        required
-                        value={editCity}
-                        onChange={(e) => setEditCity(e.target.value)}
-                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-sweet text-brand-dark">State</label>
-                      <input
-                        type="text"
-                        required
-                        value={editState}
-                        onChange={(e) => setEditState(e.target.value)}
-                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-sweet text-brand-dark">Postal Code</label>
-                      <input
-                        type="text"
-                        required
-                        value={editPostalCode}
-                        onChange={(e) => setEditPostalCode(e.target.value)}
-                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-sweet text-brand-dark">Country</label>
-                      <input
-                        type="text"
-                        required
-                        value={editCountry}
-                        onChange={(e) => setEditCountry(e.target.value)}
-                        className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy transition-colors"
-                      />
-                    </div>
                   </div>
                 </div>
 

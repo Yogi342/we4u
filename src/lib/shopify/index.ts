@@ -54,6 +54,47 @@ export interface ShopifyCart {
   lines: ShopifyCartItem[];
 }
 
+export interface ShopifyAddress {
+  id?: string;
+  name: string;
+  phone: string;
+  line1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+}
+
+export interface ShopifyOrderItem {
+  name: string;
+  qty: number;
+  price: number;
+}
+
+export interface ShopifyOrder {
+  id: string;
+  dbId: string;
+  date: string;
+  status: string;
+  financialStatus: string;
+  fulfillmentStatus: string;
+  total: number;
+  items: ShopifyOrderItem[];
+  shippingAddress?: ShopifyAddress;
+}
+
+export interface ShopifyCustomer {
+  id: string;
+  email: string;
+  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  defaultAddress?: ShopifyAddress;
+  addresses?: ShopifyAddress[];
+  orders?: ShopifyOrder[];
+}
+
 export const isShopifyConfigured = (): boolean => {
   return Boolean(domain && storefrontAccessToken && domain !== "your-store.myshopify.com");
 };
@@ -394,6 +435,144 @@ const CART_FETCH_QUERY = `
   }
 `;
 
+// --- SHOPIFY CUSTOMER ACCOUNT GRAPHQL MUTATIONS --- //
+
+const CUSTOMER_ACCESS_TOKEN_CREATE_MUTATION = `
+  mutation customerAccessTokenCreate($input: CustomerAccessTokenCreateInput!) {
+    customerAccessTokenCreate(input: $input) {
+      customerAccessToken {
+        accessToken
+        expiresAt
+      }
+      customerUserErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CUSTOMER_CREATE_MUTATION = `
+  mutation customerCreate($input: CustomerCreateInput!) {
+    customerCreate(input: $input) {
+      customer {
+        id
+        email
+        firstName
+        lastName
+      }
+      customerUserErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CUSTOMER_RECOVER_MUTATION = `
+  mutation customerRecover($email: String!) {
+    customerRecover(email: $email) {
+      customerUserErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CUSTOMER_FETCH_QUERY = `
+  query getCustomer($customerAccessToken: String!) {
+    customer(customerAccessToken: $customerAccessToken) {
+      id
+      firstName
+      lastName
+      displayName
+      email
+      phone
+      defaultAddress {
+        id
+        address1
+        city
+        province
+        zip
+        country
+        phone
+      }
+      addresses(first: 10) {
+        edges {
+          node {
+            id
+            address1
+            city
+            province
+            zip
+            country
+            phone
+          }
+        }
+      }
+      orders(first: 20) {
+        edges {
+          node {
+            id
+            name
+            orderNumber
+            processedAt
+            financialStatus
+            fulfillmentStatus
+            currentTotalPrice {
+              amount
+            }
+            shippingAddress {
+              address1
+              city
+              province
+              zip
+              country
+            }
+            lineItems(first: 20) {
+              edges {
+                node {
+                  title
+                  quantity
+                  variant {
+                    title
+                    price {
+                      amount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const CUSTOMER_UPDATE_MUTATION = `
+  mutation customerUpdate($customerAccessToken: String!, $customer: CustomerUpdateInput!) {
+    customerUpdate(customerAccessToken: $customerAccessToken, customer: $customer) {
+      customer {
+        id
+        firstName
+        lastName
+        email
+        phone
+      }
+      customerUserErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+`;
+
 function mapShopifyNodeToProduct(node: any): Product {
   const price = parseFloat(node.priceRange?.minVariantPrice?.amount || "0");
   const compareAtPrice = parseFloat(node.compareAtPriceRange?.minVariantPrice?.amount || "0");
@@ -678,6 +857,186 @@ export async function removeShopifyCartLine(
   } catch (err) {
     console.error("removeShopifyCartLine error:", err);
     return null;
+  }
+}
+
+// --- SHOPIFY CUSTOMER ACCOUNT HELPER FUNCTIONS --- //
+
+export async function loginShopifyCustomer(email: string, password: string): Promise<{ token: string; expiresAt: string } | null> {
+  try {
+    const data = await shopifyFetch<{
+      customerAccessTokenCreate: {
+        customerAccessToken: { accessToken: string; expiresAt: string } | null;
+        customerUserErrors: Array<{ message: string }>;
+      };
+    }>({
+      query: CUSTOMER_ACCESS_TOKEN_CREATE_MUTATION,
+      variables: { input: { email, password } },
+    });
+
+    const res = data.customerAccessTokenCreate;
+    if (res.customerUserErrors && res.customerUserErrors.length > 0) {
+      throw new Error(res.customerUserErrors[0].message);
+    }
+
+    if (res.customerAccessToken) {
+      return {
+        token: res.customerAccessToken.accessToken,
+        expiresAt: res.customerAccessToken.expiresAt,
+      };
+    }
+    return null;
+  } catch (err: any) {
+    console.error("loginShopifyCustomer error:", err);
+    throw err;
+  }
+}
+
+export async function registerShopifyCustomer(input: {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+}): Promise<boolean> {
+  try {
+    const data = await shopifyFetch<{
+      customerCreate: {
+        customer: any;
+        customerUserErrors: Array<{ message: string }>;
+      };
+    }>({
+      query: CUSTOMER_CREATE_MUTATION,
+      variables: { input },
+    });
+
+    const res = data.customerCreate;
+    if (res.customerUserErrors && res.customerUserErrors.length > 0) {
+      throw new Error(res.customerUserErrors[0].message);
+    }
+
+    return Boolean(res.customer);
+  } catch (err: any) {
+    console.error("registerShopifyCustomer error:", err);
+    throw err;
+  }
+}
+
+export async function recoverShopifyCustomerPassword(email: string): Promise<boolean> {
+  try {
+    const data = await shopifyFetch<{
+      customerRecover: {
+        customerUserErrors: Array<{ message: string }>;
+      };
+    }>({
+      query: CUSTOMER_RECOVER_MUTATION,
+      variables: { email },
+    });
+
+    const res = data.customerRecover;
+    if (res.customerUserErrors && res.customerUserErrors.length > 0) {
+      throw new Error(res.customerUserErrors[0].message);
+    }
+
+    return true;
+  } catch (err: any) {
+    console.error("recoverShopifyCustomerPassword error:", err);
+    throw err;
+  }
+}
+
+export async function fetchShopifyCustomer(customerAccessToken: string): Promise<ShopifyCustomer | null> {
+  try {
+    const data = await shopifyFetch<{ customer: any }>({
+      query: CUSTOMER_FETCH_QUERY,
+      variables: { customerAccessToken },
+    });
+
+    if (!data.customer) return null;
+    const c = data.customer;
+
+    const addresses: ShopifyAddress[] = (c.addresses?.edges || []).map((e: any) => ({
+      id: e.node.id,
+      name: `${c.firstName || ""} ${c.lastName || ""}`.trim() || c.displayName,
+      phone: e.node.phone || c.phone || "",
+      line1: e.node.address1 || "",
+      city: e.node.city || "",
+      state: e.node.province || "",
+      postalCode: e.node.zip || "",
+      country: e.node.country || "",
+    }));
+
+    const orders: ShopifyOrder[] = (c.orders?.edges || []).map((e: any) => {
+      const node = e.node;
+      return {
+        id: node.name || `#${node.orderNumber}`,
+        dbId: node.id,
+        date: new Date(node.processedAt).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }),
+        status: node.fulfillmentStatus || node.financialStatus || "Processed",
+        financialStatus: node.financialStatus || "PAID",
+        fulfillmentStatus: node.fulfillmentStatus || "UNFULFILLED",
+        total: parseFloat(node.currentTotalPrice?.amount || "0"),
+        items: (node.lineItems?.edges || []).map((itemEdge: any) => ({
+          name: itemEdge.node.title,
+          qty: itemEdge.node.quantity,
+          price: parseFloat(itemEdge.node.variant?.price?.amount || "0"),
+        })),
+        shippingAddress: node.shippingAddress ? {
+          name: `${c.firstName || ""} ${c.lastName || ""}`.trim(),
+          phone: c.phone || "",
+          line1: node.shippingAddress.address1 || "",
+          city: node.shippingAddress.city || "",
+          state: node.shippingAddress.province || "",
+          postalCode: node.shippingAddress.zip || "",
+          country: node.shippingAddress.country || "",
+        } : undefined,
+      };
+    });
+
+    return {
+      id: c.id,
+      email: c.email,
+      fullName: `${c.firstName || ""} ${c.lastName || ""}`.trim() || c.displayName || c.email,
+      firstName: c.firstName,
+      lastName: c.lastName,
+      phone: c.phone,
+      defaultAddress: addresses[0],
+      addresses,
+      orders,
+    };
+  } catch (err) {
+    console.error("fetchShopifyCustomer error:", err);
+    return null;
+  }
+}
+
+export async function updateShopifyCustomer(
+  customerAccessToken: string,
+  customerInput: { firstName?: string; lastName?: string; phone?: string; password?: string }
+): Promise<boolean> {
+  try {
+    const data = await shopifyFetch<{
+      customerUpdate: {
+        customer: any;
+        customerUserErrors: Array<{ message: string }>;
+      };
+    }>({
+      query: CUSTOMER_UPDATE_MUTATION,
+      variables: { customerAccessToken, customer: customerInput },
+    });
+
+    const res = data.customerUpdate;
+    if (res.customerUserErrors && res.customerUserErrors.length > 0) {
+      throw new Error(res.customerUserErrors[0].message);
+    }
+
+    return Boolean(res.customer);
+  } catch (err: any) {
+    console.error("updateShopifyCustomer error:", err);
+    throw err;
   }
 }
 
