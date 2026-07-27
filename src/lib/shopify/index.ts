@@ -106,7 +106,14 @@ async function shopifyFetch<T>({
   query: string;
   variables?: Record<string, any>;
 }): Promise<T> {
+  const queryName = query.trim().split("\n")[0] || "GraphQL Query";
+  console.log(`🛒 [SHOPIFY API REQUEST]: ${queryName}`, { endpoint, variables });
+
   if (!isShopifyConfigured()) {
+    console.error("❌ [SHOPIFY CONFIG ERROR]: Domain or Storefront Token missing/invalid", {
+      domain,
+      storefrontAccessToken: storefrontAccessToken ? "SET" : "MISSING",
+    });
     throw new Error("Shopify credentials not configured in .env.local");
   }
 
@@ -121,8 +128,13 @@ async function shopifyFetch<T>({
   });
 
   const body = await response.json();
+  console.log(`🛒 [SHOPIFY API RESPONSE]: ${queryName} | Status: ${response.status}`, {
+    hasData: Boolean(body.data),
+    errorCount: body.errors ? body.errors.length : 0,
+  });
 
   if (body.errors) {
+    console.error("❌ [SHOPIFY GRAPHQL ERROR]:", body.errors);
     throw new Error(body.errors[0]?.message || "Shopify Storefront GraphQL Error");
   }
 
@@ -573,6 +585,28 @@ const CUSTOMER_UPDATE_MUTATION = `
   }
 `;
 
+function normalizeCategory(type: string, collections: string[], tags: string[], title: string): string {
+  const combined = `${type} ${collections.join(" ")} ${tags.join(" ")} ${title}`.toLowerCase();
+  
+  if (combined.includes("dress") || combined.includes("skirt") || combined.includes("gown") || combined.includes("one-piece")) {
+    return "dresses";
+  }
+  if (combined.includes("top") || combined.includes("shirt") || combined.includes("tee") || combined.includes("vest") || combined.includes("blouse") || combined.includes("cami")) {
+    return "tops";
+  }
+  if (combined.includes("bottom") || combined.includes("short") || combined.includes("pant") || combined.includes("trouser")) {
+    return "bottoms";
+  }
+  if (combined.includes("active") || combined.includes("gym") || combined.includes("sport")) {
+    return "activewear";
+  }
+  if (combined.includes("co-ord") || combined.includes("set") || combined.includes("two-piece")) {
+    return "co-ords";
+  }
+
+  return collections[0] || type.toLowerCase().replace(/\s+/g, "-") || "dresses";
+}
+
 function mapShopifyNodeToProduct(node: any): Product {
   const price = parseFloat(node.priceRange?.minVariantPrice?.amount || "0");
   const compareAtPrice = parseFloat(node.compareAtPriceRange?.minVariantPrice?.amount || "0");
@@ -580,8 +614,21 @@ function mapShopifyNodeToProduct(node: any): Product {
 
   const images = node.images?.edges?.map((e: any) => e.node.url) || ["/assets/images/placeholder.jpg"];
 
-  const collections = node.collections?.edges?.map((e: any) => e.node.handle) || [];
-  const primaryCategory = collections[0] || node.productType?.toLowerCase().replace(/\s+/g, "-") || "dresses";
+  const rawCollections = node.collections?.edges?.map((e: any) => e.node.handle) || [];
+  const tags = node.tags || [];
+  const title = node.title || "";
+  const productType = node.productType || "";
+
+  const category = normalizeCategory(productType, rawCollections, tags, title);
+
+  const collections = Array.from(
+    new Set([
+      ...rawCollections,
+      category,
+      productType.toLowerCase().replace(/\s+/g, "-"),
+      ...tags.map((t: string) => t.toLowerCase().replace(/\s+/g, "-")),
+    ])
+  );
 
   const sizeOption = node.options?.find((o: any) => o.name.toLowerCase() === "size");
   const sizes = sizeOption?.values || ["XS", "S", "M", "L", "XL"];
@@ -600,21 +647,21 @@ function mapShopifyNodeToProduct(node: any): Product {
     slug: node.handle,
     price,
     originalPrice,
-    category: primaryCategory,
+    category,
     collections,
     images,
     description: node.description || `${node.title} - Exclusively available at WE4U.`,
     details: [
       `Official Shopify Catalog Item`,
-      `Product Type: ${node.productType || "Apparel"}`,
+      `Product Type: ${productType || "Apparel"}`,
       `Available Sizes: ${sizes.join(", ")}`,
-      `Tags: ${(node.tags || []).join(", ") || "Fashion, WE4U"}`,
+      `Tags: ${tags.join(", ") || "Fashion, WE4U"}`,
       `Standard Fit`,
       `Hand Wash Cold`,
     ],
     sizes,
     availableForSale: node.availableForSale ?? true,
-    tags: node.tags || [],
+    tags,
     variants,
   };
 }

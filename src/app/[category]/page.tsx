@@ -32,10 +32,21 @@ export default function CategoryPage({ params }: PageProps) {
   const categoryProducts = products.filter((p) => {
     if (category === "collections" || category === "all") return true;
     if (category === "sale") return p.price < p.originalPrice;
+
+    const catLower = category.toLowerCase().replace(/-/g, "");
+    const prodCatLower = p.category.toLowerCase().replace(/-/g, "");
+
     return (
-      p.category.toLowerCase() === category.toLowerCase() ||
-      (p.collections && p.collections.map(c => c.toLowerCase()).includes(category.toLowerCase())) ||
-      (p.tags && p.tags.map(t => t.toLowerCase()).includes(category.toLowerCase()))
+      prodCatLower.includes(catLower) ||
+      catLower.includes(prodCatLower) ||
+      (p.collections && p.collections.some(c => {
+        const cClean = c.toLowerCase().replace(/-/g, "");
+        return cClean.includes(catLower) || catLower.includes(cClean);
+      })) ||
+      (p.tags && p.tags.some(t => {
+        const tClean = t.toLowerCase().replace(/-/g, "");
+        return tClean.includes(catLower) || catLower.includes(tClean);
+      }))
     );
   });
 
