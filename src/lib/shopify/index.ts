@@ -1,11 +1,34 @@
-import { Product } from "../supabase/queries/products";
-
 const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
 const storefrontAccessToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
 
 const endpoint = domain
   ? `https://${domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}/api/2024-01/graphql.json`
   : "";
+
+export interface ProductVariant {
+  id: string;
+  title: string;
+  availableForSale: boolean;
+  price: number;
+}
+
+export interface Product {
+  id: string;
+  shopifyId?: string;
+  name: string;
+  slug: string;
+  price: number;
+  originalPrice: number;
+  category: string;
+  collections?: string[];
+  images: string[];
+  description: string;
+  details: string[];
+  sizes?: string[];
+  availableForSale?: boolean;
+  tags?: string[];
+  variants?: ProductVariant[];
+}
 
 export interface ShopifyCollection {
   id: string;
@@ -293,25 +316,35 @@ function mapShopifyNodeToProduct(node: any): Product {
 }
 
 export async function fetchShopifyProducts(): Promise<Product[]> {
-  const data = await shopifyFetch<{
-    products: {
-      edges: Array<{ node: any }>;
-    };
-  }>({ query: PRODUCTS_QUERY });
+  try {
+    const data = await shopifyFetch<{
+      products: {
+        edges: Array<{ node: any }>;
+      };
+    }>({ query: PRODUCTS_QUERY });
 
-  return data.products.edges.map((edge) => mapShopifyNodeToProduct(edge.node));
+    return data.products.edges.map((edge) => mapShopifyNodeToProduct(edge.node));
+  } catch (err) {
+    console.error("fetchShopifyProducts error:", err);
+    return [];
+  }
 }
 
 export async function fetchShopifyProductBySlug(slug: string): Promise<Product | null> {
-  const data = await shopifyFetch<{
-    productByHandle: any;
-  }>({
-    query: PRODUCT_BY_SLUG_QUERY,
-    variables: { handle: slug },
-  });
+  try {
+    const data = await shopifyFetch<{
+      productByHandle: any;
+    }>({
+      query: PRODUCT_BY_SLUG_QUERY,
+      variables: { handle: slug },
+    });
 
-  if (!data.productByHandle) return null;
-  return mapShopifyNodeToProduct(data.productByHandle);
+    if (!data.productByHandle) return null;
+    return mapShopifyNodeToProduct(data.productByHandle);
+  } catch (err) {
+    console.error("fetchShopifyProductBySlug error:", err);
+    return null;
+  }
 }
 
 export async function fetchShopifyCollections(): Promise<ShopifyCollection[]> {
@@ -378,3 +411,17 @@ export async function createShopifyCheckoutUrl(
     return null;
   }
 }
+
+// Export high level functions
+export const getProducts = fetchShopifyProducts;
+export const getProductBySlug = fetchShopifyProductBySlug;
+export async function getProductsByCategory(category: string): Promise<Product[]> {
+  const all = await fetchShopifyProducts();
+  if (category === "collections") return all;
+  return all.filter(
+    (p) =>
+      p.category === category ||
+      (p.collections && p.collections.includes(category))
+  );
+}
+export const searchProducts = searchShopifyProducts;

@@ -188,7 +188,7 @@ export default function CheckoutPage() {
   // Auto-fill logged-in user details
   useEffect(() => {
     if (user) {
-      const fullName = user.user_metadata?.full_name || user.user_metadata?.name || "";
+      const fullName = user.fullName || "";
       const nameParts = fullName.trim().split(" ");
       const first = nameParts[0] || "";
       const last = nameParts.slice(1).join(" ") || "";

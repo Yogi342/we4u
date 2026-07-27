@@ -150,7 +150,7 @@ export default function Header() {
               aria-label="Account Dashboard"
             >
               <span className="w-6 h-6 rounded-full bg-brand-burgundy/10 text-brand-burgundy flex items-center justify-center font-bold text-[9px] border border-brand-burgundy/20">
-                {getInitials(user.user_metadata?.full_name)}
+                {getInitials(user.fullName)}
               </span>
               <span>ACCOUNT</span>
             </Link>
@@ -323,9 +323,9 @@ export default function Header() {
                 {user ? (
                   <Link href="/account" onClick={() => setIsMobileMenuOpen(false)} className="text-xs font-sweet text-brand-dark flex items-center gap-2">
                     <span className="w-6 h-6 rounded-full bg-brand-burgundy/10 text-brand-burgundy flex items-center justify-center font-bold text-[9px] border border-brand-burgundy/20">
-                      {getInitials(user.user_metadata?.full_name)}
+                      {getInitials(user.fullName)}
                     </span>
-                    <span>Hello, {user.user_metadata?.full_name?.split(" ")[0] || "Customer"}</span>
+                    <span>Hello, {user.fullName?.split(" ")[0] || "Customer"}</span>
                   </Link>
                 ) : (
                   <Link href="/login" onClick={() => setIsMobileMenuOpen(false)} className="text-xs font-sweet text-brand-dark">

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { Product } from "@/lib/supabase/queries/products";
+import { Product } from "@/lib/shopify";
 
 export interface CartItem {
   product: Product;

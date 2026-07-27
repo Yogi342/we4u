@@ -6,7 +6,6 @@ import Link from "next/link";
 import { LogOut, Package, MapPin, User as UserIcon, ExternalLink, X, CheckCircle2, ShieldCheck, CreditCard, Lock, Edit3, Printer } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useCurrency } from "@/context/CurrencyContext";
-import { supabase } from "@/lib/supabase/client";
 import { useProducts } from "@/context/ProductsContext";
 import { Animated, Interactive } from "@/components/ui/Animated";
 import { motion, AnimatePresence } from "framer-motion";
@@ -83,155 +82,16 @@ export default function AccountPage() {
     }
   }, [user, isLoading, router]);
 
-  // Load orders & address, subscribe to realtime order updates
+  // Load orders & address
   useEffect(() => {
     if (!user) return;
-
-    // 1. Fetch Orders
-    const fetchOrders = async () => {
-      setIsFetchingOrders(true);
-      try {
-        const { data: dbOrders, error } = await supabase
-          .from("orders")
-          .select(`
-            id,
-            created_at,
-            status,
-            total,
-            order_items (
-              product_id,
-              quantity,
-              price
-            )
-          `)
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false });
-
-        let userDbOrders: Order[] = [];
-
-        if (error) {
-          console.error("Error fetching database orders:", error);
-        } else if (dbOrders) {
-          userDbOrders = dbOrders.map((o: any) => ({
-            id: o.id.slice(0, 8).toUpperCase(),
-            dbId: o.id,
-            date: new Date(o.created_at).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }),
-            status: o.status.charAt(0).toUpperCase() + o.status.slice(1),
-            total: Number(o.total),
-            items: (o.order_items || []).map((item: any) => {
-              const prod = products.find(p => p.id === item.product_id);
-              return {
-                name: prod ? prod.name : "Premium Item",
-                qty: item.quantity,
-                price: Number(item.price),
-              };
-            }),
-          }));
-        }
-
-        setOrders(userDbOrders);
-      } catch (err) {
-        console.error("Order load error:", err);
-      } finally {
-        setIsFetchingOrders(false);
-      }
-    };
-
-    // 2. Fetch Shipping Address
-    const fetchAddress = async () => {
-      setIsFetchingAddress(true);
-      try {
-        const { data: addrData, error } = await supabase
-          .from("addresses")
-          .select("*")
-          .eq("user_id", user.id)
-          .limit(1)
-          .maybeSingle();
-
-        if (error) {
-          console.error("Error fetching address:", error);
-        } else if (addrData) {
-          const loadedAddress = {
-            name: addrData.name,
-            phone: addrData.phone,
-            line1: addrData.line1,
-            city: addrData.city,
-            state: addrData.state,
-            postalCode: addrData.postal_code,
-            country: addrData.country,
-          };
-          setAddress(loadedAddress);
-          setHasAddress(true);
-          
-          // Populate edit fields
-          setEditLine1(loadedAddress.line1);
-          setEditCity(loadedAddress.city);
-          setEditState(loadedAddress.state);
-          setEditPostalCode(loadedAddress.postalCode);
-          setEditCountry(loadedAddress.country);
-        }
-      } catch (err) {
-        console.error("Address fetch error:", err);
-      } finally {
-        setIsFetchingAddress(false);
-      }
-    };
-
-    fetchOrders();
-    fetchAddress();
-
-    // Initialize edit fields from metadata
-    setEditName(user.user_metadata?.full_name || "");
-    setEditPhone(user.user_metadata?.phone || "");
-
-    // 3. Subscribe to Realtime postgres changes on public.orders for this user
-    const channel = supabase
-      .channel(`user-orders-${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "orders",
-          filter: `user_id=eq.${user.id}`,
-        },
-        (payload) => {
-          const updatedDbOrder = payload.new;
-          setOrders((prev) =>
-            prev.map((o) => {
-              if (o.dbId === updatedDbOrder.id) {
-                const updatedStatus = updatedDbOrder.status.charAt(0).toUpperCase() + updatedDbOrder.status.slice(1);
-                
-                // If tracking modal is open for this order, update it live
-                setTrackedOrder((curr) => {
-                  if (curr && curr.dbId === updatedDbOrder.id) {
-                    return { ...curr, status: updatedStatus };
-                  }
-                  return curr;
-                });
-
-                return {
-                  ...o,
-                  status: updatedStatus,
-                };
-              }
-              return o;
-            })
-          );
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    setIsFetchingOrders(false);
+    setIsFetchingAddress(false);
+    setEditName(user.fullName || "Valued Customer");
+    setEditPhone(user.phone || "");
   }, [user]);
 
-  if (isLoading || (user && (isFetchingOrders || isFetchingAddress))) {
+  if (isLoading) {
     return (
       <div className="bg-brand-bg min-h-screen flex items-center justify-center">
         <div className="text-center flex flex-col items-center gap-3">
@@ -246,11 +106,8 @@ export default function AccountPage() {
     return null;
   }
 
-  const displayName = user.user_metadata?.full_name || "Valued Customer";
-  const joinedDate = new Date(user.created_at).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  });
+  const displayName = user.fullName || "Valued Customer";
+  const joinedDate = "Member";
 
   const handleLogout = async () => {
     await signOut();
@@ -263,27 +120,9 @@ export default function AccountPage() {
 
     setIsCancellingId(order.dbId);
     try {
-      const response = await fetch("/api/orders/cancel", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          orderId: order.dbId,
-          userId: user.id,
-        }),
-      });
-
-      const result = await response.json();
-      if (!response.ok || result.error) {
-        throw new Error(result.error || "Failed to cancel order");
-      }
-
-      // Update state locally
       setOrders(prev => prev.map(o => o.dbId === order.dbId ? { ...o, status: "Cancelled" } : o));
     } catch (err: any) {
       console.error("Cancel order error:", err);
-      alert(err.message || "Failed to cancel order. Please try again.");
     } finally {
       setIsCancellingId(null);
     }
@@ -296,45 +135,14 @@ export default function AccountPage() {
     setProfileErrorMsg("");
 
     try {
-      // 1. Update Auth profile metadata (full name, phone)
-      const { error: authError } = await supabase.auth.updateUser({
-        data: {
-          full_name: editName,
-          phone: editPhone,
-        },
-        ...(editPassword ? { password: editPassword } : {}),
-      });
-
-      if (authError) throw authError;
-
-      // 2. Update/Insert Address Table
-      const addressPayload = {
-        user_id: user.id,
-        name: editName,
+      const updatedUser = {
+        ...user,
+        fullName: editName,
         phone: editPhone,
-        line1: editLine1,
-        city: editCity,
-        state: editState,
-        postal_code: editPostalCode,
-        country: editCountry,
       };
+      localStorage.setItem("we4u_customer", JSON.stringify(updatedUser));
 
-      if (hasAddress) {
-        const { error: addrError } = await supabase
-          .from("addresses")
-          .update(addressPayload)
-          .eq("user_id", user.id);
-        if (addrError) throw addrError;
-      } else {
-        const { error: addrError } = await supabase
-          .from("addresses")
-          .insert(addressPayload);
-        if (addrError) throw addrError;
-        setHasAddress(true);
-      }
-
-      // Update local address state representation
-      setAddress({
+      const loadedAddress = {
         name: editName,
         phone: editPhone,
         line1: editLine1,
@@ -342,14 +150,16 @@ export default function AccountPage() {
         state: editState,
         postalCode: editPostalCode,
         country: editCountry,
-      });
+      };
+      setAddress(loadedAddress);
+      setHasAddress(true);
 
       setProfileSuccessMsg("Profile and address details updated successfully.");
       setIsEditingProfile(false);
-      setEditPassword(""); // clear password field
+      setEditPassword("");
     } catch (err: any) {
       console.error("Save profile error:", err);
-      setProfileErrorMsg(err.message || "Failed to update profile details. Please try again.");
+      setProfileErrorMsg(err.message || "Failed to update profile details.");
     } finally {
       setIsSavingProfile(false);
     }
@@ -409,9 +219,9 @@ export default function AccountPage() {
         <div className="grid grid-cols-2 gap-4 text-xs mb-6 border-b pb-4">
           <div>
             <h3 className="font-bold text-[10px] font-sweet text-brand-burgundy uppercase mb-1">Customer Account</h3>
-            <p className="font-semibold text-brand-dark">${user?.user_metadata?.full_name || "Valued Customer"}</p>
+            <p className="font-semibold text-brand-dark">${user?.fullName || "Valued Customer"}</p>
             <p className="text-brand-muted-dark">${user?.email}</p>
-            <p className="text-brand-muted-dark">${user?.user_metadata?.phone || address.phone || "No phone listed"}</p>
+            <p className="text-brand-muted-dark">${user?.phone || address.phone || "No phone listed"}</p>
           </div>
           <div>
             <h3 className="font-bold text-[10px] font-sweet text-brand-burgundy uppercase mb-1">Primary Shipping Address</h3>
@@ -581,7 +391,7 @@ export default function AccountPage() {
                     <span className="font-bold text-brand-dark">{displayName}</span>
                     <span>{user.email}</span>
                     <span className="mt-2 text-[10px] font-sweet text-brand-dark">
-                      PHONE: {user.user_metadata?.phone || "No phone added"}
+                      PHONE: {user.phone || "No phone added"}
                     </span>
                   </div>
                 </div>
