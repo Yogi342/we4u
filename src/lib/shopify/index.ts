@@ -38,6 +38,22 @@ export interface ShopifyCollection {
   image?: string;
 }
 
+export interface ShopifyCartItem {
+  lineId?: string;
+  merchandiseId: string;
+  product: Product;
+  quantity: number;
+  size: string;
+}
+
+export interface ShopifyCart {
+  id: string;
+  checkoutUrl: string;
+  totalQuantity: number;
+  subtotalAmount: number;
+  lines: ShopifyCartItem[];
+}
+
 export const isShopifyConfigured = (): boolean => {
   return Boolean(domain && storefrontAccessToken && domain !== "your-store.myshopify.com");
 };
@@ -254,17 +270,126 @@ const SEARCH_PRODUCTS_QUERY = `
   }
 `;
 
+const CART_FRAGMENT = `
+  fragment cartDetails on Cart {
+    id
+    checkoutUrl
+    totalQuantity
+    cost {
+      subtotalAmount {
+        amount
+        currencyCode
+      }
+    }
+    lines(first: 100) {
+      edges {
+        node {
+          id
+          quantity
+          merchandise {
+            ... on ProductVariant {
+              id
+              title
+              price {
+                amount
+              }
+              product {
+                id
+                title
+                handle
+                description
+                productType
+                priceRange {
+                  minVariantPrice {
+                    amount
+                  }
+                }
+                compareAtPriceRange {
+                  minVariantPrice {
+                    amount
+                  }
+                }
+                images(first: 2) {
+                  edges {
+                    node {
+                      url
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
 const CART_CREATE_MUTATION = `
+  ${CART_FRAGMENT}
   mutation cartCreate($input: CartInput!) {
     cartCreate(input: $input) {
       cart {
-        id
-        checkoutUrl
+        ...cartDetails
       }
       userErrors {
         field
         message
       }
+    }
+  }
+`;
+
+const CART_ADD_LINES_MUTATION = `
+  ${CART_FRAGMENT}
+  mutation cartLinesAdd($cartId: ID!, $lines: [CartLineInput!]!) {
+    cartLinesAdd(cartId: $cartId, lines: $lines) {
+      cart {
+        ...cartDetails
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CART_UPDATE_LINES_MUTATION = `
+  ${CART_FRAGMENT}
+  mutation cartLinesUpdate($cartId: ID!, $lines: [CartLineUpdateInput!]!) {
+    cartLinesUpdate(cartId: $cartId, lines: $lines) {
+      cart {
+        ...cartDetails
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CART_REMOVE_LINES_MUTATION = `
+  ${CART_FRAGMENT}
+  mutation cartLinesRemove($cartId: ID!, $lineIds: [ID!]!) {
+    cartLinesRemove(cartId: $cartId, lineIds: $lineIds) {
+      cart {
+        ...cartDetails
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }
+`;
+
+const CART_FETCH_QUERY = `
+  ${CART_FRAGMENT}
+  query getCart($cartId: ID!) {
+    cart(id: $cartId) {
+      ...cartDetails
     }
   }
 `;
@@ -312,6 +437,34 @@ function mapShopifyNodeToProduct(node: any): Product {
     availableForSale: node.availableForSale ?? true,
     tags: node.tags || [],
     variants,
+  };
+}
+
+function parseShopifyCartResponse(cart: any): ShopifyCart {
+  const lines: ShopifyCartItem[] = (cart.lines?.edges || []).map((edge: any) => {
+    const node = edge.node;
+    const merch = node.merchandise;
+    const prodNode = merch.product;
+
+    const prod = mapShopifyNodeToProduct(prodNode);
+    return {
+      lineId: node.id,
+      merchandiseId: merch.id,
+      product: {
+        ...prod,
+        price: parseFloat(merch.price?.amount || prod.price.toString()),
+      },
+      quantity: node.quantity,
+      size: merch.title !== "Default Title" ? merch.title : "Standard",
+    };
+  });
+
+  return {
+    id: cart.id,
+    checkoutUrl: cart.checkoutUrl,
+    totalQuantity: cart.totalQuantity,
+    subtotalAmount: parseFloat(cart.cost?.subtotalAmount?.amount || "0"),
+    lines,
   };
 }
 
@@ -412,7 +565,123 @@ export async function createShopifyCheckoutUrl(
   }
 }
 
-// Export high level functions
+export async function createShopifyCart(
+  lines: Array<{ merchandiseId: string; quantity: number }> = []
+): Promise<ShopifyCart | null> {
+  try {
+    const data = await shopifyFetch<{
+      cartCreate: {
+        cart: any;
+        userErrors: Array<{ field: string; message: string }>;
+      };
+    }>({
+      query: CART_CREATE_MUTATION,
+      variables: { input: { lines } },
+    });
+
+    if (data.cartCreate?.cart) {
+      return parseShopifyCartResponse(data.cartCreate.cart);
+    }
+    return null;
+  } catch (err) {
+    console.error("createShopifyCart error:", err);
+    return null;
+  }
+}
+
+export async function fetchShopifyCart(cartId: string): Promise<ShopifyCart | null> {
+  try {
+    const data = await shopifyFetch<{ cart: any }>({
+      query: CART_FETCH_QUERY,
+      variables: { cartId },
+    });
+
+    if (data.cart) {
+      return parseShopifyCartResponse(data.cart);
+    }
+    return null;
+  } catch (err) {
+    console.error("fetchShopifyCart error:", err);
+    return null;
+  }
+}
+
+export async function addLinesToShopifyCart(
+  cartId: string,
+  lines: Array<{ merchandiseId: string; quantity: number }>
+): Promise<ShopifyCart | null> {
+  try {
+    const data = await shopifyFetch<{
+      cartLinesAdd: {
+        cart: any;
+        userErrors: Array<{ field: string; message: string }>;
+      };
+    }>({
+      query: CART_ADD_LINES_MUTATION,
+      variables: { cartId, lines },
+    });
+
+    if (data.cartLinesAdd?.cart) {
+      return parseShopifyCartResponse(data.cartLinesAdd.cart);
+    }
+    return null;
+  } catch (err) {
+    console.error("addLinesToShopifyCart error:", err);
+    return null;
+  }
+}
+
+export async function updateShopifyCartLine(
+  cartId: string,
+  lines: Array<{ id: string; quantity: number }>
+): Promise<ShopifyCart | null> {
+  try {
+    const data = await shopifyFetch<{
+      cartLinesUpdate: {
+        cart: any;
+        userErrors: Array<{ field: string; message: string }>;
+      };
+    }>({
+      query: CART_UPDATE_LINES_MUTATION,
+      variables: { cartId, lines },
+    });
+
+    if (data.cartLinesUpdate?.cart) {
+      return parseShopifyCartResponse(data.cartLinesUpdate.cart);
+    }
+    return null;
+  } catch (err) {
+    console.error("updateShopifyCartLine error:", err);
+    return null;
+  }
+}
+
+export async function removeShopifyCartLine(
+  cartId: string,
+  lineIds: string[]
+): Promise<ShopifyCart | null> {
+  try {
+    const data = await shopifyFetch<{
+      cartLinesRemove: {
+        cart: any;
+        userErrors: Array<{ field: string; message: string }>;
+      };
+    }>({
+      query: CART_REMOVE_LINES_MUTATION,
+      variables: { cartId, lineIds },
+    });
+
+    if (data.cartLinesRemove?.cart) {
+      return parseShopifyCartResponse(data.cartLinesRemove.cart);
+    }
+    return null;
+  } catch (err) {
+    console.error("removeShopifyCartLine error:", err);
+    return null;
+  }
+}
+
+// Export high level aliases
 export const getProducts = fetchShopifyProducts;
 export const getProductBySlug = fetchShopifyProductBySlug;
 export async function getProductsByCategory(category: string): Promise<Product[]> {

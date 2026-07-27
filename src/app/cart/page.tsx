@@ -13,7 +13,7 @@ import { Animated, Interactive } from "@/components/ui/Animated";
 import { createShopifyCheckoutUrl } from "@/lib/shopify";
 
 export default function CartPage() {
-  const { cartItems, updateQuantity, removeFromCart } = useCart();
+  const { cartItems, updateQuantity, removeFromCart, getCheckoutUrl } = useCart();
   const { currency, formatPrice } = useCurrency();
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -26,11 +26,7 @@ export default function CartPage() {
   const handleShopifyCheckout = async () => {
     try {
       setIsCreatingCheckout(true);
-      const lines = cartItems.map((item) => ({
-        merchandiseId: item.product.shopifyId || item.product.id,
-        quantity: item.quantity,
-      }));
-      const checkoutUrl = await createShopifyCheckoutUrl(lines);
+      const checkoutUrl = await getCheckoutUrl();
       if (checkoutUrl) {
         window.location.href = checkoutUrl;
         return;

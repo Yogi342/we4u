@@ -16,18 +16,14 @@ export default function CartDrawer() {
   const router = useRouter();
   const pathname = usePathname();
   if (pathname.startsWith("/admin")) return null;
-  const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity } = useCart();
+  const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, getCheckoutUrl } = useCart();
   const { currency, formatPrice } = useCurrency();
   const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
 
   const handleShopifyCheckout = async () => {
     try {
       setIsCreatingCheckout(true);
-      const lines = cartItems.map((item) => ({
-        merchandiseId: item.product.shopifyId || item.product.id,
-        quantity: item.quantity,
-      }));
-      const checkoutUrl = await createShopifyCheckoutUrl(lines);
+      const checkoutUrl = await getCheckoutUrl();
       if (checkoutUrl) {
         window.location.href = checkoutUrl;
         return;
