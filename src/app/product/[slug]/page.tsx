@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, use } from "react";
+import { useState, useEffect, use } from "react";
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { Heart, ChevronDown, ChevronUp, ShoppingBag, Check, ShieldCheck, Truck, Award, Star } from "lucide-react";
@@ -9,6 +9,7 @@ import { useCart } from "@/context/CartContext";
 import { useCurrency } from "@/context/CurrencyContext";
 import { useAuth } from "@/context/AuthContext";
 import { useWishlist } from "@/context/WishlistContext";
+import { fetchShopifyProductBySlug, Product } from "@/lib/shopify";
 import { motion, AnimatePresence } from "framer-motion";
 import { Animated, Stagger, Interactive } from "@/components/ui/Animated";
 
@@ -18,24 +19,21 @@ interface PageProps {
 
 export default function ProductDetailPage({ params }: PageProps) {
   const { slug } = use(params);
-  const { products } = useProducts();
-  const product = products.find((p) => p.slug === slug);
+  const { products, isLoadingProducts } = useProducts();
   const { formatPrice } = useCurrency();
   const { user } = useAuth();
   const router = useRouter();
 
-  if (!product) {
-    notFound();
-  }
+  const [product, setProduct] = useState<Product | null>(null);
+  const [isFetchingProduct, setIsFetchingProduct] = useState(true);
 
-  // Gallery state
+  // Gallery & selection states
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedSize, setSelectedSize] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
   const [isAdded, setIsAdded] = useState(false);
   const { addToCart, setIsCartOpen } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
-  const isProductInWishlist = isInWishlist(product.id);
 
   // Accordion tabs state
   const [openTabs, setOpenTabs] = useState({
@@ -43,6 +41,47 @@ export default function ProductDetailPage({ params }: PageProps) {
     shipping: false,
     returns: false,
   });
+
+  useEffect(() => {
+    const loadSingleProduct = async () => {
+      // Check in context cache first
+      const foundInContext = products.find((p) => p.slug === slug);
+      if (foundInContext) {
+        setProduct(foundInContext);
+        setIsFetchingProduct(false);
+        return;
+      }
+
+      // Otherwise fetch directly from Shopify Storefront API
+      try {
+        const liveProd = await fetchShopifyProductBySlug(slug);
+        setProduct(liveProd);
+      } catch (err) {
+        console.error("Error fetching single Shopify product:", err);
+      } finally {
+        setIsFetchingProduct(false);
+      }
+    };
+
+    loadSingleProduct();
+  }, [slug, products]);
+
+  if (isFetchingProduct || (isLoadingProducts && !product)) {
+    return (
+      <div className="bg-brand-bg min-h-screen py-16 flex items-center justify-center">
+        <div className="text-center flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-brand-burgundy border-t-transparent rounded-full animate-spin" />
+          <span className="text-[10px] font-sweet text-brand-burgundy tracking-widest font-bold">LOADING STYLES...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!product) {
+    notFound();
+  }
+
+  const isProductInWishlist = isInWishlist(product.id);
 
   const toggleTab = (tab: "description" | "shipping" | "returns") => {
     setOpenTabs((prev) => ({ ...prev, [tab]: !prev[tab] }));
@@ -60,13 +99,11 @@ export default function ProductDetailPage({ params }: PageProps) {
       alert("Please select a size first.");
       return;
     }
-    
-    // Add to Cart Context
+
     addToCart(product, quantity, selectedSize);
-    setIsCartOpen(true);
-    
     setIsAdded(true);
-    setTimeout(() => setIsAdded(false), 2000);
+    setIsCartOpen(true);
+    setTimeout(() => setIsAdded(false), 2500);
   };
 
   return (
@@ -74,153 +111,125 @@ export default function ProductDetailPage({ params }: PageProps) {
       <div className="max-w-7xl mx-auto px-4 md:px-6">
         
         {/* Breadcrumbs */}
-        <div className="text-[10px] font-sweet tracking-widest text-brand-muted-dark/80 mb-8">
+        <div className="text-[10px] font-sweet tracking-widest text-brand-muted-dark/80 mb-8 uppercase">
           <Link href="/" className="hover:text-brand-burgundy transition-colors">HOME</Link>
           <span className="mx-2">•</span>
-          <Link href={`/${product.category}`} className="hover:text-brand-burgundy transition-colors">{product.category.toUpperCase()}</Link>
+          <Link href={`/${product.category}`} className="hover:text-brand-burgundy transition-colors">{product.category}</Link>
           <span className="mx-2">•</span>
-          <span className="text-brand-burgundy">{product.name.toUpperCase()}</span>
+          <span className="text-brand-burgundy font-bold">{product.name}</span>
         </div>
 
-        {/* 2-Column Product Detail Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 xl:gap-16">
+        {/* Product Section */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
           
-          {/* Left Column: Interactive Image Gallery */}
-          <div className="lg:col-span-7 flex flex-col md:flex-row gap-4">
+          {/* Gallery - 7 cols */}
+          <div className="lg:col-span-7 flex flex-col-reverse md:flex-row gap-4">
             {/* Thumbnails */}
-            <Stagger staggerChildren={0.05} className="flex md:flex-col gap-2 order-2 md:order-1 overflow-x-auto md:overflow-x-visible w-full md:w-[80px] py-1 md:py-0">
-              {product.images.map((img, idx) => (
-                <Animated animation="fadeIn" key={idx}>
-                  <Interactive hover="scale" tap={true}>
-                    <button
-                      onClick={() => setActiveImageIndex(idx)}
-                      className="relative aspect-[3/4] w-[60px] md:w-full border border-brand-border hover:border-brand-burgundy/60 rounded-xs overflow-hidden flex-shrink-0 cursor-pointer"
-                    >
-                      <div className="w-full h-full bg-cover bg-center" style={{ backgroundImage: `url('${img}')` }} />
-                      {activeImageIndex === idx && (
-                        <motion.div
-                          layoutId="activeThumbnailBorder"
-                          className="absolute inset-0 border-2 border-brand-burgundy rounded-xs z-10 pointer-events-none"
-                          transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                        />
-                      )}
-                    </button>
-                  </Interactive>
-                </Animated>
-              ))}
-            </Stagger>
+            {product.images.length > 1 && (
+              <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto max-h-[550px] scrollbar-none">
+                {product.images.map((img, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={`relative w-20 aspect-[3/4] flex-shrink-0 border rounded-sm overflow-hidden bg-brand-border transition-all ${
+                      activeImageIndex === idx ? "border-brand-burgundy ring-1 ring-brand-burgundy" : "border-brand-border opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    <div 
+                      className="w-full h-full bg-cover bg-center" 
+                      style={{ backgroundImage: `url('${img}')` }}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {/* Main Stage Image */}
-            <div className="flex-1 aspect-[3/4] bg-brand-border rounded-md overflow-hidden relative order-1 md:order-2">
-              <AnimatePresence mode="popLayout">
-                <motion.div 
-                  key={activeImageIndex}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className="absolute inset-0 bg-cover bg-center"
-                  style={{ backgroundImage: `url('${product.images[activeImageIndex]}')` }}
-                />
-              </AnimatePresence>
-              {product.price < product.originalPrice && (
-                <span className="absolute top-4 left-4 bg-brand-burgundy text-white text-[10px] font-sweet tracking-wider py-1.5 px-3 rounded-xs shadow-sm z-10">
+            {/* Main Featured Image */}
+            <div className="flex-1 relative aspect-[3/4] rounded-md overflow-hidden bg-brand-border border border-brand-border shadow-xs">
+              <div 
+                className="w-full h-full bg-cover bg-center transition-all duration-500" 
+                style={{ backgroundImage: `url('${product.images[activeImageIndex] || product.images[0]}')` }}
+              />
+              {product.originalPrice > product.price && (
+                <span className="absolute top-4 left-4 bg-brand-burgundy text-white font-sweet text-[10px] tracking-wider py-1 px-3 rounded-xs font-bold shadow-xs">
                   SAVE {Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
                 </span>
               )}
             </div>
           </div>
 
-          {/* Right Column: Information Panel */}
-          <Animated animation="fadeUp" className="lg:col-span-5 flex flex-col gap-6">
+          {/* Details & Actions - 5 cols */}
+          <div className="lg:col-span-5 flex flex-col gap-6">
             <div>
-              <span className="text-[10px] font-sweet text-brand-burgundy tracking-[0.2em] font-semibold">{product.category.toUpperCase()}</span>
-              <h1 className="font-serif text-3xl font-extrabold text-brand-dark mt-1 leading-tight">{product.name}</h1>
+              <span className="text-[10px] font-sweet text-brand-burgundy tracking-[0.25em] font-bold uppercase">{product.category}</span>
+              <h1 className="font-serif text-2xl md:text-3xl font-extrabold text-brand-dark mt-1">{product.name}</h1>
               
-              <div className="flex items-center gap-2 mt-2">
-                <div className="flex text-amber-500 text-xs">
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                </div>
-                <span className="text-xs font-bold text-brand-dark">4.9</span>
-                <span className="text-[10px] text-brand-muted-dark opacity-80">(128 verified customer reviews)</span>
-              </div>
-
-              <div className="flex items-center gap-3 mt-3">
-                <span className="text-2xl font-bold text-brand-burgundy">{formatPrice(product.price)}</span>
-                {product.price < product.originalPrice && (
-                  <>
+              {/* Price & Rating */}
+              <div className="flex items-center justify-between mt-3 pb-4 border-b border-brand-border">
+                <div className="flex items-center gap-3">
+                  <span className="text-xl font-extrabold text-brand-burgundy">{formatPrice(product.price)}</span>
+                  {product.originalPrice > product.price && (
                     <span className="text-sm text-brand-muted-dark line-through">{formatPrice(product.originalPrice)}</span>
-                    <span className="text-[10px] font-sweet tracking-wider text-brand-burgundy bg-brand-burgundy/10 py-1 px-2.5 rounded-xs font-bold">
-                      ON SALE
-                    </span>
-                  </>
-                )}
+                  )}
+                </div>
+                <div className="flex items-center gap-1 text-amber-500 text-xs">
+                  <Star className="w-3.5 h-3.5 fill-amber-500" />
+                  <span className="font-bold text-brand-dark">4.9</span>
+                  <span className="text-brand-muted-dark text-[10px]">(128 reviews)</span>
+                </div>
               </div>
             </div>
-
-            <div className="flex items-center gap-2 text-[10px] font-sweet text-emerald-800 bg-emerald-50 border border-emerald-200/80 p-2.5 rounded-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-bold">IN STOCK — Ready to ship in 24 hours (Tracked Express)</span>
-            </div>
-
-            <p className="text-xs text-brand-muted-dark leading-relaxed">
-              {product.description}
-            </p>
 
             {/* Size Selector */}
-            <div className="border-t border-brand-border pt-6">
-              <div className="flex justify-between items-center mb-3">
-                <span className="text-[10px] font-sweet text-brand-dark tracking-wider">SELECT SIZE:</span>
-                <button className="text-[9px] font-sweet text-brand-burgundy underline hover:text-brand-burgundy/80">SIZE CHART</button>
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="text-[10px] font-sweet text-brand-dark tracking-wider font-bold">SELECT SIZE</label>
+                <span className="text-[9px] font-sweet text-brand-burgundy underline cursor-pointer">SIZE GUIDE</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {sizes.map((size) => (
-                  <Interactive key={size} hover="scale" tap={true}>
-                    <button
-                      onClick={() => setSelectedSize(size)}
-                      className={`w-12 h-12 border rounded-sm flex items-center justify-center text-xs font-sweet transition-colors duration-150 ${
-                        selectedSize === size
-                          ? "bg-brand-burgundy border-brand-burgundy text-white font-bold"
-                          : "border-brand-border hover:border-brand-burgundy text-brand-dark"
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  </Interactive>
+                  <button
+                    key={size}
+                    onClick={() => setSelectedSize(size)}
+                    className={`h-11 min-w-11 px-3 text-xs font-sweet rounded-sm border transition-all ${
+                      selectedSize === size
+                        ? "bg-brand-burgundy text-white border-brand-burgundy font-bold shadow-xs"
+                        : "bg-brand-bg text-brand-dark border-brand-border hover:border-brand-burgundy"
+                    }`}
+                  >
+                    {size}
+                  </button>
                 ))}
               </div>
             </div>
 
-            {/* Quantity and CTA Actions */}
-            <div className="border-t border-brand-border pt-6 flex flex-col gap-4">
-              <div className="flex items-center gap-4">
-                <div className="flex items-center border border-brand-border rounded-sm bg-brand-bg">
+            {/* Quantity and Actions */}
+            <div className="flex flex-col gap-3 pt-2">
+              <div className="flex gap-3">
+                {/* Quantity Control */}
+                <div className="flex items-center border border-brand-border rounded-sm h-12 bg-brand-bg">
                   <button 
-                    onClick={() => setQuantity(q => Math.max(1, q - 1))}
-                    className="w-10 h-10 flex items-center justify-center text-xs text-brand-dark hover:text-brand-burgundy transition-colors"
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    className="px-3.5 h-full text-brand-dark hover:text-brand-burgundy transition-colors text-xs font-bold"
                   >
                     -
                   </button>
-                  <span className="w-10 text-center text-xs font-bold">{quantity}</span>
+                  <span className="px-3 text-xs font-sweet font-bold text-brand-dark min-w-8 text-center">{quantity}</span>
                   <button 
-                    onClick={() => setQuantity(q => q + 1)}
-                    className="w-10 h-10 flex items-center justify-center text-xs text-brand-dark hover:text-brand-burgundy transition-colors"
+                    onClick={() => setQuantity(quantity + 1)}
+                    className="px-3.5 h-full text-brand-dark hover:text-brand-burgundy transition-colors text-xs font-bold"
                   >
                     +
                   </button>
                 </div>
-                
-                <Interactive hover="scale" tap={true} className="flex-grow">
+
+                {/* Add To Cart */}
+                <Interactive hover="scale" tap={true} className="flex-1">
                   <button
                     onClick={handleAddToBag}
-                    disabled={isAdded}
-                    className={`w-full h-11 font-sweet text-[11px] tracking-widest rounded-sm transition-colors duration-200 shadow-sm flex items-center justify-center gap-2 ${
+                    className={`w-full h-12 rounded-sm font-sweet text-[10px] tracking-widest flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer font-bold ${
                       isAdded 
-                        ? "bg-emerald-600 text-white font-bold" 
+                        ? "bg-emerald-700 text-white" 
                         : "bg-brand-burgundy hover:bg-brand-burgundy/90 text-white"
                     }`}
                   >
@@ -230,164 +239,126 @@ export default function ProductDetailPage({ params }: PageProps) {
                       </>
                     ) : (
                       <>
-                        <ShoppingBag className="w-4 h-4" /> ADD TO BAG
+                        <ShoppingBag className="w-4 h-4" /> ADD TO BAG • {formatPrice(product.price * quantity)}
                       </>
                     )}
                   </button>
                 </Interactive>
-              </div>
 
-              <Interactive hover="scale" tap={true} className="w-full">
-                <button 
-                  type="button"
+                {/* Wishlist Button */}
+                <button
                   onClick={() => toggleWishlist(product.id)}
-                  className={`w-full flex items-center justify-center gap-2 border rounded-sm h-11 text-xs transition-colors duration-150 ${
-                    isProductInWishlist
-                      ? "border-brand-burgundy bg-brand-burgundy/5 text-brand-burgundy"
+                  className={`w-12 h-12 border rounded-sm flex items-center justify-center transition-colors ${
+                    isProductInWishlist 
+                      ? "border-rose-300 bg-rose-50 text-rose-600" 
                       : "border-brand-border hover:border-brand-burgundy text-brand-dark"
                   }`}
+                  aria-label="Wishlist"
                 >
-                  <Heart className={`w-4.5 h-4.5 ${isProductInWishlist ? "fill-brand-burgundy" : ""}`} /> 
-                  {isProductInWishlist ? "REMOVE FROM WISHLIST" : "ADD TO WISHLIST"}
+                  <Heart className={`w-4 h-4 ${isProductInWishlist ? "fill-rose-600" : ""}`} />
                 </button>
-              </Interactive>
-
-              {/* Trust Guarantees */}
-              <div className="grid grid-cols-3 gap-2 border-t border-brand-border pt-5 text-center">
-                <div className="flex flex-col items-center gap-1 p-2 bg-[#ebe5e1]/20 rounded-sm">
-                  <ShieldCheck className="w-4 h-4 text-brand-burgundy" />
-                  <span className="text-[8px] font-sweet font-bold text-brand-dark">SSL SECURE</span>
-                  <span className="text-[7.5px] text-brand-muted-dark opacity-80">256-bit Encrypted</span>
-                </div>
-                <div className="flex flex-col items-center gap-1 p-2 bg-[#ebe5e1]/20 rounded-sm">
-                  <Truck className="w-4 h-4 text-brand-burgundy" />
-                  <span className="text-[8px] font-sweet font-bold text-brand-dark">EASY RETURNS</span>
-                  <span className="text-[7.5px] text-brand-muted-dark opacity-80">30-Day Guarantee</span>
-                </div>
-                <div className="flex flex-col items-center gap-1 p-2 bg-[#ebe5e1]/20 rounded-sm">
-                  <Award className="w-4 h-4 text-brand-burgundy" />
-                  <span className="text-[8px] font-sweet font-bold text-brand-dark">AUTHENTIC</span>
-                  <span className="text-[7.5px] text-brand-muted-dark opacity-80">100% Guaranteed</span>
-                </div>
               </div>
             </div>
 
-            {/* Info Accordion */}
-            <div className="border-t border-brand-border pt-6 flex flex-col gap-3">
-              <div className="border-b border-brand-border pb-3">
-                <button 
-                  onClick={() => toggleTab("description")} 
-                  className="w-full flex justify-between items-center text-left py-1 text-[10px] font-sweet text-brand-dark"
-                >
-                  <span>PRODUCT DETAILS</span>
-                  {openTabs.description ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                <AnimatePresence initial={false}>
-                  {openTabs.description && (
-                    <motion.div
-                      initial="collapsed"
-                      animate="open"
-                      exit="collapsed"
-                      variants={{
-                        open: { opacity: 1, height: "auto", marginTop: 12 },
-                        collapsed: { opacity: 0, height: 0, marginTop: 0 }
-                      }}
-                      transition={{ duration: 0.2, ease: "easeInOut" }}
-                      className="overflow-hidden"
-                    >
-                      <ul className="list-disc pl-4 text-xs text-brand-muted-dark flex flex-col gap-1">
-                        {product.details.map((detail, idx) => (
-                          <li key={idx}>{detail}</li>
-                        ))}
-                      </ul>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+            {/* Guarantees Strip */}
+            <div className="grid grid-cols-3 gap-2 border-y border-brand-border py-4 my-2 text-center">
+              <div className="flex flex-col items-center gap-1">
+                <Truck className="w-4 h-4 text-brand-burgundy" />
+                <span className="text-[9px] font-sweet text-brand-dark">FREE US SHIPPING</span>
               </div>
-
-              <div className="border-b border-brand-border pb-3">
-                <button 
-                  onClick={() => toggleTab("shipping")} 
-                  className="w-full flex justify-between items-center text-left py-1 text-[10px] font-sweet text-brand-dark"
-                >
-                  <span>SHIPPING POLICY</span>
-                  {openTabs.shipping ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                <AnimatePresence initial={false}>
-                  {openTabs.shipping && (
-                    <motion.div
-                      initial="collapsed"
-                      animate="open"
-                      exit="collapsed"
-                      variants={{
-                        open: { opacity: 1, height: "auto", marginTop: 12 },
-                        collapsed: { opacity: 0, height: 0, marginTop: 0 }
-                      }}
-                      transition={{ duration: 0.2, ease: "easeInOut" }}
-                      className="overflow-hidden"
-                    >
-                      <p className="text-xs text-brand-muted-dark leading-relaxed">
-                        Ships from our international warehouses. US Standard shipping is free on orders $50+. Delivery ranges: India/UAE 7-14 business days, US 10-14 business days, Rest of World 10-18 business days.
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+              <div className="flex flex-col items-center gap-1">
+                <ShieldCheck className="w-4 h-4 text-brand-burgundy" />
+                <span className="text-[9px] font-sweet text-brand-dark">SHOPIFY SECURE</span>
               </div>
-
-              <div className="border-b border-brand-border pb-3">
-                <button 
-                  onClick={() => toggleTab("returns")} 
-                  className="w-full flex justify-between items-center text-left py-1 text-[10px] font-sweet text-brand-dark"
-                >
-                  <span>RETURNS & REFUNDS</span>
-                  {openTabs.returns ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                <AnimatePresence initial={false}>
-                  {openTabs.returns && (
-                    <motion.div
-                      initial="collapsed"
-                      animate="open"
-                      exit="collapsed"
-                      variants={{
-                        open: { opacity: 1, height: "auto", marginTop: 12 },
-                        collapsed: { opacity: 0, height: 0, marginTop: 0 }
-                      }}
-                      transition={{ duration: 0.2, ease: "easeInOut" }}
-                      className="overflow-hidden"
-                    >
-                      <p className="text-xs text-brand-muted-dark leading-relaxed">
-                        We accept returns within 7 days of delivery. Items must be in their original condition (unused, unworn, and tags attached). Final Sale items are excluded.
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+              <div className="flex flex-col items-center gap-1">
+                <Award className="w-4 h-4 text-brand-burgundy" />
+                <span className="text-[9px] font-sweet text-brand-dark">EASY RETURNS</span>
               </div>
             </div>
-          </Animated>
+
+            {/* Accordions */}
+            <div className="flex flex-col border-t border-brand-border">
+              {/* Description */}
+              <div className="border-b border-brand-border py-3.5">
+                <button 
+                  onClick={() => toggleTab("description")}
+                  className="w-full flex justify-between items-center text-xs font-sweet font-bold text-brand-dark tracking-wider text-left"
+                >
+                  <span>PRODUCT DETAILS & DESCRIPTION</span>
+                  {openTabs.description ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openTabs.description && (
+                  <div className="mt-3 text-xs text-brand-muted-dark leading-relaxed flex flex-col gap-2">
+                    <p>{product.description}</p>
+                    <ul className="list-disc pl-4 space-y-1 mt-1">
+                      {product.details.map((d, i) => (
+                        <li key={i}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {/* Shipping */}
+              <div className="border-b border-brand-border py-3.5">
+                <button 
+                  onClick={() => toggleTab("shipping")}
+                  className="w-full flex justify-between items-center text-xs font-sweet font-bold text-brand-dark tracking-wider text-left"
+                >
+                  <span>SHIPPING & DELIVERY</span>
+                  {openTabs.shipping ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openTabs.shipping && (
+                  <div className="mt-3 text-xs text-brand-muted-dark leading-relaxed">
+                    Standard delivery in 3-5 business days. Express shipping options available at Shopify web checkout.
+                  </div>
+                )}
+              </div>
+
+              {/* Returns */}
+              <div className="border-b border-brand-border py-3.5">
+                <button 
+                  onClick={() => toggleTab("returns")}
+                  className="w-full flex justify-between items-center text-xs font-sweet font-bold text-brand-dark tracking-wider text-left"
+                >
+                  <span>EASY 7-DAY RETURNS</span>
+                  {openTabs.returns ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openTabs.returns && (
+                  <div className="mt-3 text-xs text-brand-muted-dark leading-relaxed">
+                    Items can be returned within 7 days of delivery. Must be unworn with original tags attached.
+                  </div>
+                )}
+              </div>
+            </div>
+
+          </div>
         </div>
 
-        {/* Related Products Section */}
+        {/* Related Products */}
         {relatedProducts.length > 0 && (
-          <section className="border-t border-brand-border mt-20 pt-16">
-            <h2 className="font-serif text-2xl font-extrabold text-brand-dark mb-8 text-center sm:text-left">Related Products</h2>
-            <Stagger staggerChildren={0.06} className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-              {relatedProducts.map((prod) => (
-                <Animated animation="fadeUp" key={prod.id}>
+          <div className="mt-20 pt-16 border-t border-brand-border">
+            <h2 className="font-serif text-2xl font-extrabold text-brand-dark mb-8 text-center sm:text-left">You May Also Like</h2>
+            <Stagger staggerChildren={0.05} className="grid grid-cols-2 sm:grid-cols-4 gap-4 md:gap-6">
+              {relatedProducts.map((rel) => (
+                <Animated animation="fadeUp" key={rel.id}>
                   <Interactive hover="lift" tap={false} className="h-full">
                     <div className="group relative flex flex-col bg-brand-bg border border-brand-border rounded-md overflow-hidden h-full shadow-xs">
-                      <Link href={`/product/${prod.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
+                      <Link href={`/product/${rel.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
                         <div 
-                          className="absolute inset-0 bg-cover bg-center group-hover:scale-103 transition-transform duration-300"
-                          style={{ backgroundImage: `url('${prod.images[0]}')` }}
+                          className="w-full h-full bg-cover bg-center group-hover:scale-105 transition-transform duration-500" 
+                          style={{ backgroundImage: `url('${rel.images[0]}')` }}
                         />
                       </Link>
-                      <div className="p-4 flex flex-col gap-1.5 flex-grow">
-                        <span className="text-[9px] font-sweet text-brand-burgundy tracking-widest">{prod.category.toUpperCase()}</span>
-                        <Link href={`/product/${prod.slug}`} className="font-serif text-xs md:text-sm font-bold text-brand-dark hover:text-brand-burgundy transition-colors line-clamp-1">
-                          {prod.name}
-                        </Link>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-xs font-semibold text-brand-burgundy">{formatPrice(prod.price)}</span>
+                      <div className="p-4 flex flex-col justify-between flex-1">
+                        <div>
+                          <span className="text-[9px] font-sweet text-brand-muted-dark uppercase tracking-wider block mb-1">{rel.category}</span>
+                          <Link href={`/product/${rel.slug}`}>
+                            <h3 className="font-serif text-xs font-bold text-brand-dark group-hover:text-brand-burgundy transition-colors line-clamp-1">{rel.name}</h3>
+                          </Link>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between border-t border-brand-border/60 pt-2.5">
+                          <span className="font-bold text-xs text-brand-burgundy">{formatPrice(rel.price)}</span>
                         </div>
                       </div>
                     </div>
@@ -395,27 +366,8 @@ export default function ProductDetailPage({ params }: PageProps) {
                 </Animated>
               ))}
             </Stagger>
-          </section>
+          </div>
         )}
-
-      {/* Sticky Mobile Add to Cart Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#fffbf7] border-t border-brand-border p-3 shadow-lg flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <div className="w-10 h-12 bg-brand-border rounded-xs overflow-hidden flex-shrink-0">
-            <div className="w-full h-full bg-cover bg-center" style={{ backgroundImage: `url('${product.images[0]}')` }} />
-          </div>
-          <div className="flex flex-col truncate">
-            <span className="font-bold text-xs text-brand-dark truncate">{product.name}</span>
-            <span className="font-semibold text-xs text-brand-burgundy">{formatPrice(product.price)}</span>
-          </div>
-        </div>
-        <button
-          onClick={handleAddToBag}
-          className="bg-brand-burgundy text-white font-sweet text-[10px] tracking-wider py-2.5 px-4 rounded-sm flex-shrink-0 font-bold"
-        >
-          {isAdded ? "ADDED" : "ADD TO BAG"}
-        </button>
-      </div>
 
       </div>
     </div>
