@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, use } from "react";
+import { useState, useEffect, use } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X, ChevronDown, Check } from "lucide-react";
 import { useProducts } from "@/context/ProductsContext";
 import { useCurrency } from "@/context/CurrencyContext";
 import { Animated, Stagger, Interactive } from "@/components/ui/Animated";
@@ -13,30 +13,31 @@ interface PageProps {
 }
 
 export default function CategoryPage({ params }: PageProps) {
-  const { category } = use(params);
+  const resolvedParams = use(params);
+  const category = resolvedParams.category;
   const { formatPrice } = useCurrency();
-  const { products } = useProducts();
-  
-  const validCategories = ["dresses", "tops", "bottoms", "activewear", "co-ords", "sale", "collections"];
-  
-  if (!validCategories.includes(category)) {
-    notFound();
-  }
+  const { products, collections, isLoadingProducts } = useProducts();
 
-  // Filter states (internally keeping maxPrice in USD/INR to match product array)
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
-  const [maxPrice, setMaxPrice] = useState<number>(10000);
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
+  const [maxPrice, setMaxPrice] = useState<number>(500);
   const [sortBy, setSortBy] = useState<string>("featured");
+  const [visibleCount, setVisibleCount] = useState<number>(12);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // Get matching products
-  const categoryProducts = products.filter((p) => {
-    if (category === "collections") return true;
-    if (category === "sale") return p.price < p.originalPrice;
-    return p.category === category;
-  });
-
-  // Sizes logic (S, M, L, XL, etc.)
+  // Available size list
   const availableSizes = ["XS", "S", "M", "L", "XL"];
+
+  // Filter matching products
+  const categoryProducts = products.filter((p) => {
+    if (category === "collections" || category === "all") return true;
+    if (category === "sale") return p.price < p.originalPrice;
+    return (
+      p.category.toLowerCase() === category.toLowerCase() ||
+      (p.collections && p.collections.map(c => c.toLowerCase()).includes(category.toLowerCase())) ||
+      (p.tags && p.tags.map(t => t.toLowerCase()).includes(category.toLowerCase()))
+    );
+  });
 
   const handleSizeToggle = (size: string) => {
     setSelectedSizes((prev) =>
@@ -48,6 +49,10 @@ export default function CategoryPage({ params }: PageProps) {
   const filteredProducts = categoryProducts
     .filter((p) => p.price <= maxPrice)
     .filter((p) => {
+      if (!onlyInStock) return true;
+      return p.availableForSale ?? true;
+    })
+    .filter((p) => {
       if (selectedSizes.length === 0) return true;
       const productSizes = p.sizes || ["XS", "S", "M", "L", "XL"];
       return selectedSizes.some((size) => productSizes.includes(size));
@@ -55,9 +60,24 @@ export default function CategoryPage({ params }: PageProps) {
     .sort((a, b) => {
       if (sortBy === "price-asc") return a.price - b.price;
       if (sortBy === "price-desc") return b.price - a.price;
-      if (sortBy === "discount") return (b.originalPrice - b.price) - (a.originalPrice - a.price);
-      return 0; // Default Featured
+      if (sortBy === "bestselling") return (b.originalPrice - b.price) - (a.originalPrice - a.price);
+      return 0; // Default Featured / Newest
     });
+
+  const paginatedProducts = filteredProducts.slice(0, visibleCount);
+
+  const matchedCollection = collections.find((c) => c.handle.toLowerCase() === category.toLowerCase());
+  const categoryTitle = matchedCollection
+    ? matchedCollection.title
+    : category.charAt(0).toUpperCase() + category.slice(1).replace(/-/g, " ");
+
+  if (isLoadingProducts) {
+    return (
+      <div className="bg-brand-bg min-h-screen py-16 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-brand-burgundy"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-brand-bg min-h-screen py-10">
@@ -68,176 +88,202 @@ export default function CategoryPage({ params }: PageProps) {
           <div className="text-[10px] font-sweet tracking-widest text-brand-muted-dark/80 mb-2">
             <Link href="/" className="hover:text-brand-burgundy transition-colors">HOME</Link>
             <span className="mx-2">•</span>
-            <span className="text-brand-burgundy">{category.toUpperCase()}</span>
+            <span className="text-brand-burgundy font-bold uppercase">{categoryTitle}</span>
           </div>
-          <h1 className="font-serif text-3xl md:text-4xl font-extrabold text-brand-dark capitalize">
-            {category === "co-ords" ? "Co-ord Sets" : category}
+          <h1 className="font-serif text-3xl md:text-4xl font-bold text-brand-dark uppercase tracking-tight">
+            {categoryTitle}
           </h1>
           <p className="text-xs text-brand-muted-dark mt-1">
-            Showing {filteredProducts.length} results of premium selected fashion items
+            Showing {filteredProducts.length} {filteredProducts.length === 1 ? "style" : "styles"} from Shopify
           </p>
         </div>
 
-        {/* Toolbar (Filters & Sorting Toggles) */}
-        <div className="border-y border-brand-border py-4 mb-8 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div className="flex items-center gap-2 text-xs font-sweet text-brand-dark">
-            <SlidersHorizontal className="w-4 h-4 text-brand-burgundy" />
-            <span>FILTERS</span>
-          </div>
-          
-          <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
-            <div className="flex items-center gap-2">
-              <label htmlFor="sort" className="text-[10px] font-sweet text-brand-muted-dark">SORT BY:</label>
-              <select
-                id="sort"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="bg-brand-bg border border-brand-border rounded-sm py-1.5 px-3 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy"
-              >
-                <option value="featured">Featured</option>
-                <option value="price-asc">Price: Low to High</option>
-                <option value="price-desc">Price: High to Low</option>
-                <option value="discount">Biggest Savings</option>
-              </select>
-            </div>
+        {/* Filter and Sort Toolbar Bar */}
+        <div className="flex justify-between items-center border-y border-brand-border py-3 mb-8">
+          <button
+            onClick={() => setIsFilterOpen(!isFilterOpen)}
+            className="flex items-center gap-2 text-xs font-sweet tracking-wider text-brand-dark hover:text-brand-burgundy transition-colors"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>{isFilterOpen ? "HIDE FILTERS" : "FILTER STYLES"}</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-sweet text-brand-muted-dark tracking-wider hidden sm:inline">SORT BY:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="bg-brand-bg border border-brand-border rounded-sm px-3 py-1.5 text-xs text-brand-dark focus:outline-none focus:border-brand-burgundy cursor-pointer font-sweet"
+            >
+              <option value="featured">Featured / Newest</option>
+              <option value="bestselling">Best Selling</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+            </select>
           </div>
         </div>
 
-        {/* Main Grid: Sidebar + Product Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          
-          {/* Left Sidebar Filters */}
-          <aside className="lg:col-span-3 flex flex-col gap-8">
-            {/* Price Filter */}
-            <Animated animation="fadeIn" className="border border-brand-border rounded-md p-5 bg-brand-bg">
-              <h3 className="font-serif text-xs font-bold text-brand-dark mb-4 border-b border-brand-border pb-2">PRICE LIMIT</h3>
-              <div className="flex flex-col gap-2">
-                <input
-                  type="range"
-                  min="20"
-                  max="100"
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="w-full accent-brand-burgundy"
-                />
-                <div className="flex justify-between text-[11px] font-sweet text-brand-muted-dark mt-1">
-                  <span>{formatPrice(20)}</span>
-                  <span className="font-bold text-brand-burgundy">Under {formatPrice(maxPrice)}</span>
-                  <span>{formatPrice(100)}</span>
+        {/* Collapsible Filter Panel */}
+        {isFilterOpen && (
+          <Animated animation="fadeUp" className="bg-brand-bg border border-brand-border rounded-md p-6 mb-8 shadow-xs">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              
+              {/* Size Filter */}
+              <div>
+                <h4 className="text-[10px] font-sweet text-brand-dark tracking-widest font-bold mb-3 uppercase">SELECT SIZE</h4>
+                <div className="flex flex-wrap gap-2">
+                  {availableSizes.map((size) => {
+                    const isSelected = selectedSizes.includes(size);
+                    return (
+                      <button
+                        key={size}
+                        onClick={() => handleSizeToggle(size)}
+                        className={`w-9 h-9 text-xs font-sweet rounded-sm border transition-colors flex items-center justify-center ${
+                          isSelected
+                            ? "bg-brand-burgundy text-white border-brand-burgundy"
+                            : "bg-brand-bg text-brand-dark border-brand-border hover:border-brand-burgundy"
+                        }`}
+                      >
+                        {size}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            </Animated>
 
-            {/* Size Filter */}
-            <Animated animation="fadeIn" delay={0.1} className="border border-brand-border rounded-md p-5 bg-brand-bg">
-              <h3 className="font-serif text-xs font-bold text-brand-dark mb-4 border-b border-brand-border pb-2">SELECT SIZE</h3>
-              <div className="flex flex-wrap gap-2.5">
-                {availableSizes.map((size) => {
-                  const isSelected = selectedSizes.includes(size);
-                  return (
-                    <button
-                      key={size}
-                      onClick={() => handleSizeToggle(size)}
-                      className={`w-10 h-10 border rounded-sm flex items-center justify-center text-xs font-sweet transition-all duration-150 ${
-                        isSelected
-                          ? "bg-brand-burgundy border-brand-burgundy text-white font-bold"
-                          : "border-brand-border hover:border-brand-burgundy text-brand-dark"
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  );
-                })}
+              {/* Price Filter */}
+              <div>
+                <div className="flex justify-between items-center mb-3">
+                  <h4 className="text-[10px] font-sweet text-brand-dark tracking-widest font-bold uppercase">MAX PRICE</h4>
+                  <span className="text-xs font-bold text-brand-burgundy">{formatPrice(maxPrice)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="10"
+                  max="500"
+                  step="10"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(Number(e.target.value))}
+                  className="w-full accent-brand-burgundy cursor-pointer"
+                />
               </div>
-            </Animated>
-          </aside>
 
-          {/* Right Product Grid */}
-          <main className="lg:col-span-9 w-full">
-            {/* Active Removable Filter Chips */}
-            {(selectedSizes.length > 0 || maxPrice < 100) && (
-              <div className="flex flex-wrap items-center gap-2 mb-6 p-3 border border-brand-border bg-brand-bg rounded-md">
-                <span className="text-[9px] font-sweet text-brand-muted-dark uppercase tracking-wider font-semibold">Active Filters:</span>
-                {selectedSizes.map(size => (
-                  <button
-                    key={size}
-                    onClick={() => handleSizeToggle(size)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 bg-brand-burgundy/10 text-brand-burgundy rounded-full text-[10px] font-sweet font-bold hover:bg-brand-burgundy/20 transition-colors"
-                  >
-                    <span>Size: {size}</span>
-                    <X className="w-3 h-3" />
-                  </button>
-                ))}
-                {maxPrice < 100 && (
-                  <button
-                    onClick={() => setMaxPrice(100)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 bg-brand-burgundy/10 text-brand-burgundy rounded-full text-[10px] font-sweet font-bold hover:bg-brand-burgundy/20 transition-colors"
-                  >
-                    <span>Under {formatPrice(maxPrice)}</span>
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
+              {/* Availability Filter */}
+              <div>
+                <h4 className="text-[10px] font-sweet text-brand-dark tracking-widest font-bold mb-3 uppercase">AVAILABILITY</h4>
+                <label className="flex items-center gap-2 text-xs text-brand-dark cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyInStock}
+                    onChange={(e) => setOnlyInStock(e.target.checked)}
+                    className="accent-brand-burgundy w-4 h-4 rounded-xs"
+                  />
+                  <span>Show In-Stock Only</span>
+                </label>
+              </div>
+
+            </div>
+
+            {/* Filter Clear */}
+            {(selectedSizes.length > 0 || onlyInStock || maxPrice < 500) && (
+              <div className="mt-6 pt-4 border-t border-brand-border flex justify-end">
                 <button
-                  onClick={() => { setSelectedSizes([]); setMaxPrice(100); }}
-                  className="text-[9px] font-sweet text-brand-muted-dark underline hover:text-brand-burgundy ml-auto font-semibold"
+                  onClick={() => {
+                    setSelectedSizes([]);
+                    setOnlyInStock(false);
+                    setMaxPrice(500);
+                  }}
+                  className="text-[10px] font-sweet text-brand-burgundy hover:underline flex items-center gap-1"
                 >
-                  Clear All
+                  <X className="w-3.5 h-3.5" /> RESET ALL FILTERS
                 </button>
               </div>
             )}
+          </Animated>
+        )}
 
-            {filteredProducts.length === 0 ? (
-              <div className="text-center py-16 border border-dashed border-brand-border rounded-md">
-                <p className="text-sm text-brand-muted-dark">No products match your selected filters.</p>
-                <button
-                  onClick={() => { setSelectedSizes([]); setMaxPrice(100); }}
-                  className="mt-3 text-xs font-sweet text-brand-burgundy underline hover:text-brand-burgundy/80"
-                >
-                  Clear Filters
-                </button>
-              </div>
-            ) : (
-              <Stagger 
-                staggerChildren={0.05} 
-                key={`${selectedSizes.join(",")}-${maxPrice}-${sortBy}`}
-                className="grid grid-cols-2 sm:grid-cols-3 gap-4 md:gap-6 w-full"
-              >
-                {filteredProducts.map((prod) => (
-                  <Animated animation="fadeUp" key={prod.id}>
-                    <Interactive hover="lift" tap={false} className="h-full">
-                      <div className="group relative flex flex-col bg-brand-bg border border-brand-border rounded-md overflow-hidden h-full shadow-xs">
-                        <Link href={`/product/${prod.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
-                          <div
-                            className="absolute inset-0 bg-cover bg-center group-hover:scale-103 transition-transform duration-300"
-                            style={{ backgroundImage: `url('${prod.images[0]}')` }}
-                          />
-                          {prod.price < prod.originalPrice && (
-                            <span className="absolute top-3 left-3 bg-brand-burgundy text-white text-[9px] font-sweet tracking-wider py-1 px-2.5 rounded-xs">
-                              SALE
-                            </span>
-                          )}
-                        </Link>
-                        <div className="p-4 flex flex-col gap-1.5 flex-grow">
-                          <span className="text-[9px] font-sweet text-brand-burgundy tracking-widest">{prod.category.toUpperCase()}</span>
-                          <Link href={`/product/${prod.slug}`} className="font-serif text-xs md:text-sm font-bold text-brand-dark hover:text-brand-burgundy transition-colors line-clamp-1">
-                            {prod.name}
+        {/* Product Grid */}
+        {filteredProducts.length === 0 ? (
+          <div className="text-center py-20 border border-dashed border-brand-border rounded-md bg-brand-bg">
+            <h3 className="font-serif text-base font-bold text-brand-dark mb-1">No products match your filters</h3>
+            <p className="text-xs text-brand-muted-dark mb-4">Try clearing filters to see all available styles in this collection.</p>
+            <button
+              onClick={() => {
+                setSelectedSizes([]);
+                setOnlyInStock(false);
+                setMaxPrice(500);
+              }}
+              className="bg-brand-burgundy text-white font-sweet text-[10px] tracking-widest py-2.5 px-6 rounded-sm hover:bg-brand-burgundy/90 transition-colors"
+            >
+              CLEAR FILTERS
+            </button>
+          </div>
+        ) : (
+          <>
+            <Stagger staggerChildren={0.05} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+              {paginatedProducts.map((prod) => (
+                <Animated animation="fadeUp" key={prod.id}>
+                  <Interactive hover="lift" tap={false} className="h-full">
+                    <div className="group relative flex flex-col bg-brand-bg border border-brand-border rounded-md overflow-hidden h-full shadow-xs">
+                      <Link href={`/product/${prod.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
+                        <div
+                          className="w-full h-full bg-cover bg-center transition-transform duration-500 group-hover:scale-105"
+                          style={{ backgroundImage: `url('${prod.images[0]}')` }}
+                        />
+                        {prod.originalPrice > prod.price && (
+                          <span className="absolute top-2.5 left-2.5 bg-brand-burgundy text-white font-sweet text-[9px] px-2 py-0.5 rounded-xs tracking-wider font-bold shadow-xs">
+                            SALE
+                          </span>
+                        )}
+                      </Link>
+
+                      <div className="p-4 flex flex-col justify-between flex-1">
+                        <div>
+                          <span className="text-[9px] font-sweet text-brand-muted-dark uppercase tracking-wider block mb-1">
+                            {prod.category}
+                          </span>
+                          <Link href={`/product/${prod.slug}`}>
+                            <h3 className="font-serif text-xs font-bold text-brand-dark group-hover:text-brand-burgundy transition-colors line-clamp-1">
+                              {prod.name}
+                            </h3>
                           </Link>
-                          <div className="flex items-center gap-2 mt-1">
-                            <span className="text-xs font-semibold text-brand-burgundy">{formatPrice(prod.price)}</span>
-                            {prod.price < prod.originalPrice && (
-                              <span className="text-[10px] text-brand-muted-dark line-through">{formatPrice(prod.originalPrice)}</span>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between border-t border-brand-border/60 pt-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-brand-burgundy">
+                              {formatPrice(prod.price)}
+                            </span>
+                            {prod.originalPrice > prod.price && (
+                              <span className="text-[10px] text-brand-muted-dark line-through">
+                                {formatPrice(prod.originalPrice)}
+                              </span>
                             )}
                           </div>
+                          <span className="text-[9px] font-sweet text-brand-muted-dark uppercase">
+                            {prod.availableForSale ? "IN STOCK" : "SOLD OUT"}
+                          </span>
                         </div>
                       </div>
-                    </Interactive>
-                  </Animated>
-                ))}
-              </Stagger>
-            )}
-          </main>
+                    </div>
+                  </Interactive>
+                </Animated>
+              ))}
+            </Stagger>
 
-        </div>
+            {/* Pagination Load More */}
+            {visibleCount < filteredProducts.length && (
+              <div className="mt-12 text-center">
+                <button
+                  onClick={() => setVisibleCount((prev) => prev + 12)}
+                  className="bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest py-3 px-10 rounded-sm shadow-xs transition-colors"
+                >
+                  LOAD MORE STYLES ({filteredProducts.length - visibleCount} REMAINING)
+                </button>
+              </div>
+            )}
+          </>
+        )}
 
       </div>
     </div>
