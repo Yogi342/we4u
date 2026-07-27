@@ -1,9 +1,15 @@
-const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
-const storefrontAccessToken = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
+const domain =
+  process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN ||
+  process.env.SHOPIFY_STORE_DOMAIN ||
+  "zze0ac-fj.myshopify.com";
 
-const endpoint = domain
-  ? `https://${domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}/api/2024-01/graphql.json`
-  : "";
+const storefrontAccessToken =
+  process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN ||
+  process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN ||
+  "5de680c64c4046456eb3073686f088bf";
+
+const cleanDomain = domain.replace(/^https?:\/\//, "").replace(/\/$/, "");
+const endpoint = `https://${cleanDomain}/api/2024-01/graphql.json`;
 
 export interface ProductVariant {
   id: string;
