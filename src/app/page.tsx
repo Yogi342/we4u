@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useProducts } from "@/context/ProductsContext";
@@ -7,9 +8,15 @@ import { useCurrency } from "@/context/CurrencyContext";
 import { Animated, Stagger, Interactive } from "@/components/ui/Animated";
 
 export default function Home() {
-  const { products } = useProducts();
+  const { products, isLoadingProducts } = useProducts();
   const bestSellers = products;
   const { formatPrice } = useCurrency();
+
+  useEffect(() => {
+    console.log("🏠 [HOMEPAGE RENDER]: Number of fetched products:", products.length);
+    console.log("🏠 [HOMEPAGE RENDER]: Number of rendered products:", bestSellers.length);
+    console.log("🏠 [HOMEPAGE RENDER]: Product titles before rendering:", bestSellers.map((p) => p.name));
+  }, [products, bestSellers]);
 
   // Category Banner Section - 5 tiles in this exact order
   const categoryBanners = [
@@ -61,7 +68,7 @@ export default function Home() {
         </Stagger>
       </section>
 
-      {/* 2. Best Sellers Grid (using Sample Products list) */}
+      {/* 2. Best Sellers Grid (Live Shopify Products) */}
       <section className="border-t border-brand-border py-16 md:py-20 bg-brand-muted/10 w-full">
         <div className="w-full max-w-7xl mx-auto px-4 md:px-6">
           <div className="flex flex-col sm:flex-row justify-between items-center mb-10 gap-4">
@@ -74,35 +81,47 @@ export default function Home() {
             </Link>
           </div>
           
-          <Stagger staggerChildren={0.06} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6 w-full">
-            {bestSellers.map((prod) => (
-              <Animated animation="fadeUp" key={prod.id}>
-                <Interactive hover="lift" tap={false} className="h-full">
-                  <div className="group relative flex flex-col bg-brand-bg border border-brand-border rounded-md overflow-hidden h-full shadow-xs">
-                    <Link href={`/product/${prod.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
-                      <div 
-                        className="absolute inset-0 bg-cover bg-center group-hover:scale-103 transition-transform duration-300"
-                        style={{ backgroundImage: `url('${prod.images[0]}')` }}
-                      />
-                      <span className="absolute top-3 left-3 bg-brand-burgundy text-white text-[9px] font-sweet tracking-wider py-1 px-2.5 rounded-xs">
-                        SAVE {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}%
-                      </span>
-                    </Link>
-                    <div className="p-4 flex flex-col gap-1.5 flex-grow">
-                      <span className="text-[9px] font-sweet text-brand-burgundy tracking-widest">{prod.category.toUpperCase()}</span>
-                      <Link href={`/product/${prod.slug}`} className="font-serif text-xs md:text-sm font-bold text-brand-dark hover:text-brand-burgundy transition-colors line-clamp-1">
-                        {prod.name}
+          {isLoadingProducts && bestSellers.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6 w-full">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div key={i} className="aspect-[3/4] bg-brand-border/40 animate-pulse rounded-md border border-brand-border" />
+              ))}
+            </div>
+          ) : (
+            <Stagger staggerChildren={0.06} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6 w-full">
+              {bestSellers.slice(0, 12).map((prod) => (
+                <Animated animation="fadeUp" key={prod.id}>
+                  <Interactive hover="lift" tap={false} className="h-full">
+                    <div className="group relative flex flex-col bg-brand-bg border border-brand-border rounded-md overflow-hidden h-full shadow-xs">
+                      <Link href={`/product/${prod.slug}`} className="relative aspect-[3/4] overflow-hidden bg-brand-border block">
+                        <div 
+                          className="absolute inset-0 bg-cover bg-center group-hover:scale-103 transition-transform duration-300"
+                          style={{ backgroundImage: `url('${prod.images[0]}')` }}
+                        />
+                        {prod.originalPrice > prod.price && (
+                          <span className="absolute top-3 left-3 bg-brand-burgundy text-white text-[9px] font-sweet tracking-wider py-1 px-2.5 rounded-xs font-bold shadow-xs">
+                            SAVE {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}%
+                          </span>
+                        )}
                       </Link>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs font-semibold text-brand-burgundy">{formatPrice(prod.price)}</span>
-                        <span className="text-[10px] text-brand-muted-dark line-through">{formatPrice(prod.originalPrice)}</span>
+                      <div className="p-4 flex flex-col gap-1.5 flex-grow">
+                        <span className="text-[9px] font-sweet text-brand-burgundy tracking-widest">{prod.category.toUpperCase()}</span>
+                        <Link href={`/product/${prod.slug}`} className="font-serif text-xs md:text-sm font-bold text-brand-dark hover:text-brand-burgundy transition-colors line-clamp-1">
+                          {prod.name}
+                        </Link>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="text-xs font-semibold text-brand-burgundy">{formatPrice(prod.price)}</span>
+                          {prod.originalPrice > prod.price && (
+                            <span className="text-[10px] text-brand-muted-dark line-through">{formatPrice(prod.originalPrice)}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </Interactive>
-              </Animated>
-            ))}
-          </Stagger>
+                  </Interactive>
+                </Animated>
+              ))}
+            </Stagger>
+          )}
         </div>
       </section>
 
