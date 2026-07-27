@@ -13,9 +13,8 @@ export default function Home() {
   const { formatPrice } = useCurrency();
 
   useEffect(() => {
-    console.log("🏠 [HOMEPAGE RENDER]: Number of fetched products:", products.length);
-    console.log("🏠 [HOMEPAGE RENDER]: Number of rendered products:", bestSellers.length);
-    console.log("🏠 [HOMEPAGE RENDER]: Product titles before rendering:", bestSellers.map((p) => p.name));
+    console.log("Homepage products:", products.length, products.map((p) => p.name));
+    console.log("Rendered best sellers count:", bestSellers.slice(0, 12).length);
   }, [products, bestSellers]);
 
   // Category Banner Section - 5 tiles in this exact order
