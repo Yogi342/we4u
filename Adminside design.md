@@ -1,0 +1,1 @@
+ and in admin site also use (.agents/AGENTS.md) create the fully optimze admin site with animation like we have used in the user side with proper working function and all should work realy time with database admin login should add proper security.

@@ -1,0 +1,64 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Literata:ital,opsz,wght@0,7..72,200..900;1,7..72,200..900&display=swap');
+
+@import "tailwindcss";
+
+:root {
+  --background: #fffbf7;
+  --foreground: #3e2724;
+  --text-primary: #3e2724;
+  --text-secondary: #321e1e;
+  --border-default: #ebe5e1;
+  --accent-burgundy: #a94c58;
+}
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-serif: "Playfair Display", "Literata", serif;
+  
+  --color-brand-bg: #fffbf7;
+  --color-brand-dark: #3e2724;
+  --color-brand-muted-dark: #321e1e;
+  --color-brand-border: #ebe5e1;
+  --color-brand-burgundy: #a94c58;
+}
+
+html {
+  font-size: 102%;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Typography Helpers */
+.font-sweet {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.text-xs { font-size: 11px; }
+.text-sm { font-size: 12.5px; }
+.text-md { font-size: 13.5px; }
+.text-lg { font-size: 14.5px; }
+.text-xl { font-size: 15.5px; }
+.text-2xl { font-size: 23px; }
+.text-3xl { font-size: 25px; }
+.text-4xl { font-size: 29px; }
+
+/* Custom Animations */
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
