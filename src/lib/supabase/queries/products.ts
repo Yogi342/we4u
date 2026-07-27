@@ -185,6 +185,17 @@ const mapUuidToId = (uuid: string) => {
 };
 
 export async function getProducts() {
+  if (isShopifyConfigured()) {
+    try {
+      const shopifyProds = await fetchShopifyProducts();
+      if (shopifyProds && shopifyProds.length > 0) {
+        return shopifyProds;
+      }
+    } catch (err) {
+      console.error("Shopify getProducts query failed, falling back:", err);
+    }
+  }
+
   try {
     const { data, error } = await supabase
       .from("products")
@@ -219,6 +230,17 @@ export async function getProducts() {
 }
 
 export async function getProductBySlug(slug: string) {
+  if (isShopifyConfigured()) {
+    try {
+      const shopifyProd = await fetchShopifyProductBySlug(slug);
+      if (shopifyProd) {
+        return shopifyProd;
+      }
+    } catch (err) {
+      console.error("Shopify getProductBySlug query failed, falling back:", err);
+    }
+  }
+
   try {
     const { data, error } = await supabase
       .from("products")
@@ -253,6 +275,22 @@ export async function getProductBySlug(slug: string) {
 }
 
 export async function getProductsByCategory(category: string) {
+  if (isShopifyConfigured()) {
+    try {
+      const shopifyProds = await fetchShopifyProducts();
+      if (shopifyProds && shopifyProds.length > 0) {
+        if (category === "collections") return shopifyProds;
+        return shopifyProds.filter(
+          (p) =>
+            p.category === category ||
+            (p.collections && p.collections.includes(category))
+        );
+      }
+    } catch (err) {
+      console.error("Shopify getProductsByCategory query failed, falling back:", err);
+    }
+  }
+
   try {
     const { data, error } = await supabase
       .from("products")
