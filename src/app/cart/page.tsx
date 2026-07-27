@@ -10,6 +10,8 @@ import { useAuth } from "@/context/AuthContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { Animated, Interactive } from "@/components/ui/Animated";
 
+import { createShopifyCheckoutUrl } from "@/lib/shopify";
+
 export default function CartPage() {
   const { cartItems, updateQuantity, removeFromCart } = useCart();
   const { currency, formatPrice } = useCurrency();
@@ -19,6 +21,27 @@ export default function CartPage() {
   const [promoCode, setPromoCode] = useState("");
   const [discount, setDiscount] = useState(0);
   const [promoApplied, setPromoApplied] = useState(false);
+  const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+
+  const handleShopifyCheckout = async () => {
+    try {
+      setIsCreatingCheckout(true);
+      const lines = cartItems.map((item) => ({
+        merchandiseId: item.product.shopifyId || item.product.id,
+        quantity: item.quantity,
+      }));
+      const checkoutUrl = await createShopifyCheckoutUrl(lines);
+      if (checkoutUrl) {
+        window.location.href = checkoutUrl;
+        return;
+      }
+    } catch (err) {
+      console.error("Shopify checkout error:", err);
+    } finally {
+      setIsCreatingCheckout(false);
+    }
+    router.push("/checkout");
+  };
 
   if (isLoading) {
     return (
@@ -226,13 +249,21 @@ export default function CartPage() {
                 </div>
 
                 <Interactive hover="scale" tap={true} className="w-full mt-2">
-                  <Link 
-                    href="/checkout" 
-                    className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest py-4 rounded-sm transition-all duration-200 flex items-center justify-center gap-2 shadow-sm"
+                  <button
+                    onClick={handleShopifyCheckout}
+                    disabled={isCreatingCheckout}
+                    className="w-full bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest py-4 rounded-sm transition-all duration-200 flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
                   >
-                    PROCEED TO SECURE CHECKOUT <ArrowRight className="w-4 h-4" />
-                  </Link>
+                    {isCreatingCheckout ? "REDIRECTING TO SHOPIFY..." : "CHECKOUT WITH SHOPIFY"} <ArrowRight className="w-4 h-4" />
+                  </button>
                 </Interactive>
+
+                <Link
+                  href="/checkout"
+                  className="w-full text-center text-[10px] font-sweet text-brand-dark tracking-widest hover:text-brand-burgundy transition-colors py-2 block"
+                >
+                  OR FAST EXPRESS CHECKOUT
+                </Link>
 
                 <div className="flex items-center gap-2 justify-center text-[10px] text-brand-muted-dark opacity-80 mt-2">
                   <ShieldCheck className="w-4 h-4 text-brand-burgundy" />

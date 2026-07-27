@@ -8,11 +8,38 @@ import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Interactive } from "@/components/ui/Animated";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { createShopifyCheckoutUrl } from "@/lib/shopify";
+
 export default function CartDrawer() {
+  const router = useRouter();
   const pathname = usePathname();
   if (pathname.startsWith("/admin")) return null;
   const { cartItems, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity } = useCart();
   const { currency, formatPrice } = useCurrency();
+  const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+
+  const handleShopifyCheckout = async () => {
+    try {
+      setIsCreatingCheckout(true);
+      const lines = cartItems.map((item) => ({
+        merchandiseId: item.product.shopifyId || item.product.id,
+        quantity: item.quantity,
+      }));
+      const checkoutUrl = await createShopifyCheckoutUrl(lines);
+      if (checkoutUrl) {
+        window.location.href = checkoutUrl;
+        return;
+      }
+    } catch (err) {
+      console.error("Shopify checkout error:", err);
+    } finally {
+      setIsCreatingCheckout(false);
+    }
+    setIsCartOpen(false);
+    router.push("/checkout");
+  };
 
   const isINR = currency === "INR";
   const subtotal = cartItems.reduce((acc, item) => {
@@ -201,18 +228,26 @@ export default function CartDrawer() {
 
                 <div className="flex flex-col gap-3">
                   <Interactive hover="scale" tap={true} className="w-full">
-                    <Link
-                      href="/checkout"
-                      onClick={() => setIsCartOpen(false)}
-                      className="bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 w-full rounded-sm flex items-center justify-center shadow-sm transition-colors"
+                    <button
+                      onClick={handleShopifyCheckout}
+                      disabled={isCreatingCheckout}
+                      className="bg-brand-burgundy hover:bg-brand-burgundy/90 text-white font-sweet text-[10px] tracking-widest h-11 w-full rounded-sm flex items-center justify-center shadow-sm transition-colors disabled:opacity-50"
                     >
-                      GO TO CHECKOUT
-                    </Link>
+                      {isCreatingCheckout ? "REDIRECTING TO SHOPIFY..." : "CHECKOUT WITH SHOPIFY"}
+                    </button>
                   </Interactive>
+
+                  <Link
+                    href="/checkout"
+                    onClick={() => setIsCartOpen(false)}
+                    className="text-[10px] font-sweet text-brand-dark tracking-widest hover:text-brand-burgundy transition-colors py-1 text-center"
+                  >
+                    OR FAST EXPRESS CHECKOUT
+                  </Link>
 
                   <button
                     onClick={() => setIsCartOpen(false)}
-                    className="text-[10px] font-sweet text-brand-dark tracking-widest hover:text-brand-burgundy transition-colors py-2 text-center"
+                    className="text-[9px] font-sweet text-brand-muted-dark tracking-widest hover:text-brand-burgundy transition-colors text-center"
                   >
                     CONTINUE SHOPPING
                   </button>
